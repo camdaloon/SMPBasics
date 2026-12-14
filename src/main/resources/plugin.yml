@@ -1,6 +1,7 @@
 name: SMPBasics
 version: '${version}'
 main: com.camdaloon.smpbasics.SMPBasics
+bootstrapper: com.camdaloon.smpbasics.SMPBasicsBootstrap
 api-version: '1.21.7'
 author: camdaloon
 description: Custom server menus and essential SMP features.
