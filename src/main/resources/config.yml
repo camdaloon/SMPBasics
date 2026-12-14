@@ -1,0 +1,22 @@
+# Enable or disable the main SMPBasics menu.
+features:
+  main-menu: true
+  auction-house: true
+  quick-buy: true
+  shop: true
+  settings: true
+  scoreboard: false
+  rtp: false
+  tpa: false
+  friends: false
+  stats: false
+  leaderboards: false
+  orders: false
+  sell: false
+  shard-shop: false
+  pay: false
+
+# Text displayed in the main menu.
+menu:
+  title: "<bold><gold>Server Options"
+  subtitle: "<gray>Choose an option below."
