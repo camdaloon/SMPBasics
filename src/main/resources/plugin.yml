@@ -1,0 +1,18 @@
+name: SMPBasics
+version: '${version}'
+main: com.camdaloon.smpbasics.SMPBasics
+api-version: '1.21.7'
+author: camdaloon
+description: Custom server menus and essential SMP features.
+commands:
+  smp:
+    description: Opens the SMPBasics menu.
+    usage: /smp
+  smpbasics:
+    description: SMPBasics administration command.
+    usage: /smpbasics reload
+    permission: smpbasics.admin
+permissions:
+  smpbasics.admin:
+    description: Allows SMPBasics administration.
+    default: op
