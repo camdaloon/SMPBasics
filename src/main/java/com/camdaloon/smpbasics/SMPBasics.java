@@ -11,8 +11,11 @@ import io.papermc.paper.registry.data.dialog.type.DialogType;
 import io.papermc.paper.connection.PlayerGameConnection;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import io.papermc.paper.dialog.Dialog;
-import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import io.papermc.paper.command.brigadier.BasicCommand;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import org.bukkit.permissions.Permission;
+import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -29,39 +32,43 @@ public final class SMPBasics extends JavaPlugin implements Listener {
     public void onEnable() {
         saveDefaultConfig();
         getServer().getPluginManager().registerEvents(this, this);
+        if (getServer().getPluginManager().getPermission("smpbasics.admin") == null) {
+            getServer().getPluginManager().addPermission(new Permission("smpbasics.admin", PermissionDefault.OP));
+        }
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
+            event.registrar().register("smp", "Opens the SMPBasics menu.", (source, args) -> {
+                CommandSender sender = source.getSender();
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage("This command can only be used by a player.");
+                    return;
+                }
+                if (!getConfig().getBoolean("features.main-menu", true)) {
+                    player.sendMessage(Component.text("The SMPBasics menu is currently disabled."));
+                    return;
+                }
+                openMainMenu(player);
+            });
+            event.registrar().register("smpbasics", "SMPBasics administration command.", new BasicCommand() {
+                @Override
+                public void execute(io.papermc.paper.command.brigadier.CommandSourceStack source, String[] args) {
+                    CommandSender sender = source.getSender();
+                    if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
+                        reloadConfig();
+                        sender.sendMessage(Component.text("SMPBasics configuration reloaded."));
+                        return;
+                    }
+                    sender.sendMessage(Component.text("Usage: /smpbasics reload"));
+                }
+
+                @Override
+                public String permission() {
+                    return "smpbasics.admin";
+                }
+            });
+        });
         getLogger().info("SMPBasics v" + getPluginMeta().getVersion() + " enabled.");
     }
 
-    @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (command.getName().equalsIgnoreCase("smp")) {
-            if (!(sender instanceof Player player)) {
-                sender.sendMessage("This command can only be used by a player.");
-                return true;
-            }
-            if (!getConfig().getBoolean("features.main-menu", true)) {
-                player.sendMessage(Component.text("The SMPBasics menu is currently disabled."));
-                return true;
-            }
-            openMainMenu(player);
-            return true;
-        }
-
-        if (command.getName().equalsIgnoreCase("smpbasics")) {
-            if (!sender.hasPermission("smpbasics.admin")) {
-                sender.sendMessage(Component.text("You do not have permission."));
-                return true;
-            }
-            if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
-                reloadConfig();
-                sender.sendMessage(Component.text("SMPBasics configuration reloaded."));
-                return true;
-            }
-            sender.sendMessage(Component.text("Usage: /smpbasics reload"));
-            return true;
-        }
-        return false;
-    }
 
     private void openMainMenu(Player player) {
         List<ActionButton> buttons = new ArrayList<>();
