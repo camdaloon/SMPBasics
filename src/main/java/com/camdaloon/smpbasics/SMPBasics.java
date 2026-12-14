@@ -87,7 +87,7 @@ public final class SMPBasics extends JavaPlugin implements Listener {
             .base(DialogBase.builder(text(getConfig().getString("menu.title", "<gold><bold>Server Options")))
                 .body(List.of(DialogBody.plainMessage(text(getConfig().getString("menu.subtitle", "<gray>Choose an option below.")))))
                 .build())
-            .type(DialogType.multiAction(buttons))
+            .type(DialogType.multiAction(buttons, null, 2))
         );
         player.showDialog(dialog);
     }
@@ -151,7 +151,7 @@ public final class SMPBasics extends JavaPlugin implements Listener {
             .base(DialogBase.builder(Component.text("Settings"))
                 .body(List.of(DialogBody.plainMessage(Component.text("Customize your server experience."))))
                 .build())
-            .type(DialogType.multiAction(buttons))
+            .type(DialogType.multiAction(buttons, null, 2))
         );
         player.showDialog(dialog);
     }
