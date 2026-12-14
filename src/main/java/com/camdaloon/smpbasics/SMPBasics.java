@@ -3,13 +3,14 @@ package com.camdaloon.smpbasics;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.DialogBase;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.body.DialogBody;
+import io.papermc.paper.registry.data.dialog.type.DialogType;
+import io.papermc.paper.connection.PlayerGameConnection;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import io.papermc.paper.dialog.Dialog;
-import io.papermc.paper.dialog.DialogBody;
-import io.papermc.paper.dialog.DialogType;
-import io.papermc.paper.dialog.ActionButton;
-import io.papermc.paper.dialog.DialogAction;
-import io.papermc.paper.dialog.DialogBase;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -115,7 +116,10 @@ public final class SMPBasics extends JavaPlugin implements Listener {
             return;
         }
 
-        Player player = event.getPlayer();
+        if (!(event.getCommonConnection() instanceof PlayerGameConnection connection)) {
+            return;
+        }
+        Player player = connection.getPlayer();
         String action = event.getIdentifier().value();
 
         switch (action) {
