@@ -173,15 +173,14 @@ public final class AuctionHouseFeature implements Listener {
                 if (i + 1 < tokens.length && tokens[i + 1].matches("[ivx]+|\\d+")) {
                     level = parseLevel(tokens[++i]);
                 }
+                int targetLevel = level;
                 boolean found = item.getEnchantments().entrySet().stream().anyMatch(e ->
-                    e.getKey().getKey().getKey().contains(enchantment.key) && e.getValue() == level);
+                    e.getKey().getKey().getKey().contains(enchantment.key) && e.getValue() == targetLevel);
                 if (!found) return false;
                 continue;
             }
             String expanded = expand(token);
-            if (!name.contains(expanded) && !name.split(" ").lengthEquals(0)) {
-                if (!name.replace(" ", "").contains(expanded.replace(" ", ""))) return false;
-            }
+            if (!name.contains(expanded) && !name.replace(" ", "").contains(expanded.replace(" ", ""))) return false;
         }
         return true;
     }
