@@ -27,11 +27,14 @@ import java.util.List;
 public final class SMPBasics extends JavaPlugin implements Listener {
     private static final String PREFIX = "smpbasics:";
     private final MiniMessage miniMessage = MiniMessage.miniMessage();
+    private AuctionHouseFeature auctionHouse;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         getServer().getPluginManager().registerEvents(this, this);
+        auctionHouse = new AuctionHouseFeature(this);
+        auctionHouse.registerCommands();
         if (getServer().getPluginManager().getPermission("smpbasics.admin") == null) {
             getServer().getPluginManager().addPermission(new Permission("smpbasics.admin", PermissionDefault.OP));
         }
@@ -130,7 +133,7 @@ public final class SMPBasics extends JavaPlugin implements Listener {
         String action = event.getIdentifier().value();
 
         switch (action) {
-            case "auction" -> openInformation(player, "Auction House", "The Auction House screen is ready for interface testing. Listing and purchasing functionality will be added in a later build.");
+            case "auction" -> auctionHouse.open(player, 0, "", false);
             case "quickbuy" -> openInformation(player, "Quick Buy", "The Quick Buy screen is ready for interface testing. Item selection and automatic cheapest-listing purchases will be added in a later build.");
             case "shop" -> openInformation(player, "Shop", "The Shop screen is ready for interface testing. Server-configured shop purchases will be added in a later build.");
             case "settings" -> openSettings(player);
