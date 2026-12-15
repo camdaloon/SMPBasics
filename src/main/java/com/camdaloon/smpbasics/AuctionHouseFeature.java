@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
 public final class AuctionHouseFeature implements Listener {
     private static final int PAGE_SIZE = 45;
     private final SMPBasics plugin;
-    private final Map<UUID, Listing> listings = new LinkedHashMap<>();
+    private final Map<Long, Listing> listings = new LinkedHashMap<>();
     private final Map<UUID, String> pendingSearch = new HashMap<>();
     private final File dataFile;
     private Economy economy;
