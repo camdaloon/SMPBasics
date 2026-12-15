@@ -1,0 +1,415 @@
+package com.camdaloon.smpbasics;
+
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.plugin.RegisteredServiceProvider;
+import net.milkbowl.vault.economy.Economy;
+
+import java.io.File;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.*;
+import java.util.stream.Collectors;
+
+public final class AuctionHouseFeature implements Listener {
+    private static final int PAGE_SIZE = 45;
+    private final SMPBasics plugin;
+    private final Map<UUID, Listing> listings = new LinkedHashMap<>();
+    private final Map<UUID, String> pendingSearch = new HashMap<>();
+    private final File dataFile;
+    private Economy economy;
+    private SortMode sortMode = SortMode.LOWEST;
+    private long nextId = 1;
+
+    public AuctionHouseFeature(SMPBasics plugin) {
+        this.plugin = plugin;
+        this.dataFile = new File(plugin.getDataFolder(), "auction-house.yml");
+        load();
+        setupEconomy();
+        Bukkit.getPluginManager().registerEvents(this, plugin);
+    }
+
+    public void registerCommands() {
+        plugin.getLifecycleManager().registerEventHandler(io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS, event -> {
+            event.registrar().register("ah", "Open the Auction House, search listings, or list the item in your hand.", (source, args) -> {
+                if (!(source.getSender() instanceof Player player)) {
+                    source.getSender().sendMessage("This command can only be used by a player.");
+                    return;
+                }
+                execute(player, args);
+            });
+            event.registrar().register("auctionhouse", "Open the Auction House.", (source, args) -> {
+                if (!(source.getSender() instanceof Player player)) {
+                    source.getSender().sendMessage("This command can only be used by a player.");
+                    return;
+                }
+                execute(player, args);
+            });
+        });
+    }
+
+    private void execute(Player player, String[] args) {
+        if (!plugin.getConfig().getBoolean("features.auction-house", true)) {
+            player.sendMessage(Component.text("The Auction House is disabled."));
+            return;
+        }
+        if (args.length == 0) {
+            open(player, 0, "", false);
+            return;
+        }
+        if (args[0].equalsIgnoreCase("sell")) {
+            if (args.length != 2) {
+                player.sendMessage(Component.text("Usage: /ah sell <amount>"));
+                return;
+            }
+            double price;
+            try {
+                price = new BigDecimal(args[1]).setScale(2, RoundingMode.HALF_UP).doubleValue();
+            } catch (NumberFormatException ex) {
+                player.sendMessage(Component.text("Enter a valid price."));
+                return;
+            }
+            createListing(player, price);
+            return;
+        }
+        open(player, 0, String.join(" ", args), false);
+    }
+
+    private void createListing(Player player, double price) {
+        if (economy == null) {
+            player.sendMessage(Component.text("Auction House requires Vault and a Vault-compatible economy plugin."));
+            return;
+        }
+        if (!Double.isFinite(price) || price <= 0) {
+            player.sendMessage(Component.text("Price must be greater than zero."));
+            return;
+        }
+        ItemStack hand = player.getInventory().getItemInMainHand();
+        if (hand.getType().isAir()) {
+            player.sendMessage(Component.text("Hold the item you want to list."));
+            return;
+        }
+        ItemStack listed = hand.clone();
+        player.getInventory().setItemInMainHand(null);
+        Listing listing = new Listing(nextId++, player.getUniqueId(), player.getName(), price, listed, System.currentTimeMillis());
+        listings.put(listing.id, listing);
+        save();
+        player.sendMessage(Component.text("Listed " + listed.getAmount() + "x " + displayName(listed) + " for " + economy.format(price) + "."));
+    }
+
+    public void open(Player player, int page, String query, boolean ownOnly) {
+        String title = ownOnly ? "Auction > Your Items" : "Auction (Page " + (page + 1) + ")";
+        AuctionHolder holder = new AuctionHolder(page, query, ownOnly);
+        Inventory inventory = Bukkit.createInventory(holder, 54, Component.text(title));
+        holder.inventory = inventory;
+        List<Listing> visible = filtered(query, ownOnly, player.getUniqueId());
+        int pages = Math.max(1, (visible.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int safePage = Math.max(0, Math.min(page, pages - 1));
+        holder.page = safePage;
+        for (int i = 0; i < PAGE_SIZE; i++) {
+            int index = safePage * PAGE_SIZE + i;
+            if (index >= visible.size()) break;
+            Listing listing = visible.get(index);
+            ItemStack display = listing.item.clone();
+            ItemMeta meta = display.getItemMeta();
+            List<Component> lore = new ArrayList<>(meta.lore() == null ? List.of() : meta.lore());
+            lore.add(Component.empty());
+            lore.add(Component.text("Price: " + (economy == null ? String.format(Locale.US, "%.2f", listing.price) : economy.format(listing.price))));
+            lore.add(Component.text("Seller: " + listing.sellerName));
+            lore.add(Component.text(ownOnly ? "Click to cancel and return" : "Click to purchase"));
+            meta.lore(lore);
+            display.setItemMeta(meta);
+            inventory.setItem(i, display);
+            holder.slotListing.put(i, listing.id);
+        }
+        inventory.setItem(45, button(Material.HOPPER, "Filter: " + sortMode.label, "Click to change sorting"));
+        inventory.setItem(46, button(Material.ENDER_CHEST, "Quick Buy", "Open Quick Buy"));
+        inventory.setItem(47, button(Material.ANVIL, "Auction", "Refresh Auction House"));
+        inventory.setItem(48, button(Material.COMPASS, "Search", query.isEmpty() ? "Click to search" : "Search: " + query));
+        inventory.setItem(49, button(Material.PLAYER_HEAD, "Your Items", "View your listings"));
+        inventory.setItem(50, button(Material.PAPER, "Transactions", "View your transactions"));
+        if (safePage > 0) inventory.setItem(51, button(Material.ARROW, "Previous Page", "Go to the previous page"));
+        inventory.setItem(52, button(Material.BARRIER, "Close", "Close menu"));
+        if (safePage + 1 < pages) inventory.setItem(53, button(Material.ARROW, "Next Page", "Go to the next page"));
+        player.openInventory(inventory);
+    }
+
+    private List<Listing> filtered(String query, boolean ownOnly, UUID owner) {
+        String normalized = normalize(query);
+        return listings.values().stream()
+            .filter(l -> !ownOnly || l.seller.equals(owner))
+            .filter(l -> matches(l.item, normalized))
+            .sorted(switch (sortMode) {
+                case LOWEST -> Comparator.comparingDouble(l -> l.price);
+                case HIGHEST -> Comparator.comparingDouble((Listing l) -> l.price).reversed();
+                case RECENT -> Comparator.comparingLong((Listing l) -> l.created).reversed();
+            })
+            .collect(Collectors.toList());
+    }
+
+    private boolean matches(ItemStack item, String query) {
+        if (query.isBlank()) return true;
+        String name = item.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+        String[] tokens = query.split(" ");
+        for (int i = 0; i < tokens.length; i++) {
+            String token = tokens[i];
+            EnchantmentMatch enchantment = enchantment(token);
+            if (enchantment != null) {
+                int level = enchantment.level;
+                if (i + 1 < tokens.length && tokens[i + 1].matches("[ivx]+|\\d+")) {
+                    level = parseLevel(tokens[++i]);
+                }
+                boolean found = item.getEnchantments().entrySet().stream().anyMatch(e ->
+                    e.getKey().getKey().getKey().contains(enchantment.key) && e.getValue() == level);
+                if (!found) return false;
+                continue;
+            }
+            String expanded = expand(token);
+            if (!name.contains(expanded) && !name.split(" ").lengthEquals(0)) {
+                if (!name.replace(" ", "").contains(expanded.replace(" ", ""))) return false;
+            }
+        }
+        return true;
+    }
+
+    private String normalize(String input) {
+        return input.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", " ").trim().replaceAll("\\s+", " ");
+    }
+
+    private String expand(String token) {
+        return switch (token) {
+            case "dia" -> "diamond";
+            case "d" -> "diamond";
+            case "pick", "pic" -> "pickaxe";
+            case "sword", "s" -> token.equals("s") ? "sword" : token;
+            case "chest", "chestplate" -> "chestplate";
+            case "helm", "helmet" -> "helmet";
+            case "legs" -> "leggings";
+            case "boots" -> "boots";
+            case "eff", "e" -> "efficiency";
+            default -> token;
+        };
+    }
+
+    private EnchantmentMatch enchantment(String token) {
+        String key = switch (token) {
+            case "eff", "e", "efficiency" -> "efficiency";
+            case "sharp", "sh", "sharpness" -> "sharpness";
+            case "prot", "p", "protection" -> "protection";
+            case "unb", "u", "unbreaking" -> "unbreaking";
+            case "fortune", "fort" -> "fortune";
+            case "silk", "silk_touch" -> "silk_touch";
+            case "mending", "mend" -> "mending";
+            case "looting", "loot" -> "looting";
+            case "power", "pow" -> "power";
+            case "feather", "feather_falling", "ff" -> "feather_falling";
+            default -> null;
+        };
+        return key == null ? null : new EnchantmentMatch(key, 1);
+    }
+
+    private int parseLevel(String value) {
+        if (value.matches("\\d+")) return Integer.parseInt(value);
+        return switch (value) {
+            case "i" -> 1;
+            case "ii" -> 2;
+            case "iii" -> 3;
+            case "iv" -> 4;
+            case "v" -> 5;
+            case "vi" -> 6;
+            case "vii" -> 7;
+            case "viii" -> 8;
+            case "ix" -> 9;
+            case "x" -> 10;
+            default -> 1;
+        };
+    }
+
+    private ItemStack button(Material material, String name, String description) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Component.text(name));
+        meta.lore(List.of(Component.text(description)));
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private String displayName(ItemStack item) {
+        if (item.hasItemMeta() && item.getItemMeta().hasDisplayName()) return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(item.getItemMeta().displayName());
+        return item.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+    }
+
+    @EventHandler
+    public void onClick(InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof AuctionHolder holder)) return;
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player) || event.getClickedInventory() != event.getView().getTopInventory()) return;
+        int slot = event.getRawSlot();
+        if (holder.slotListing.containsKey(slot)) {
+            Listing listing = listings.get(holder.slotListing.get(slot));
+            if (listing == null) return;
+            if (holder.ownOnly) {
+                if (!listing.seller.equals(player.getUniqueId())) return;
+                if (!player.getInventory().addItem(listing.item.clone()).isEmpty()) {
+                    player.sendMessage(Component.text("Your inventory is full."));
+                    return;
+                }
+                listings.remove(listing.id);
+                save();
+                player.sendMessage(Component.text("Listing cancelled. Your item was returned."));
+                open(player, holder.page, holder.query, true);
+            } else {
+                purchase(player, listing, holder);
+            }
+            return;
+        }
+        switch (slot) {
+            case 45 -> {
+                sortMode = SortMode.values()[(sortMode.ordinal() + 1) % SortMode.values().length];
+                open(player, 0, holder.query, holder.ownOnly);
+            }
+            case 46 -> player.sendMessage(Component.text("Quick Buy is coming in the next Auction House stage."));
+            case 47 -> open(player, holder.page, holder.query, holder.ownOnly);
+            case 48 -> {
+                pendingSearch.put(player.getUniqueId(), holder.ownOnly ? "own" : "auction");
+                player.closeInventory();
+                player.sendMessage(Component.text("Type your Auction House search in chat. Type cancel to stop."));
+            }
+            case 49 -> open(player, 0, "", true);
+            case 50 -> player.sendMessage(Component.text("Transaction history will be added in the next stage."));
+            case 51 -> open(player, holder.page - 1, holder.query, holder.ownOnly);
+            case 52 -> player.closeInventory();
+            case 53 -> open(player, holder.page + 1, holder.query, holder.ownOnly);
+        }
+    }
+
+    private void purchase(Player buyer, Listing listing, AuctionHolder holder) {
+        if (listing.seller.equals(buyer.getUniqueId())) {
+            buyer.sendMessage(Component.text("You cannot purchase your own listing."));
+            return;
+        }
+        if (economy == null) {
+            buyer.sendMessage(Component.text("Vault and a Vault-compatible economy plugin are required to purchase listings."));
+            return;
+        }
+        if (!economy.has(buyer, listing.price)) {
+            buyer.sendMessage(Component.text("You cannot afford this listing."));
+            return;
+        }
+        if (buyer.getInventory().firstEmpty() == -1) {
+            buyer.sendMessage(Component.text("Your inventory is full."));
+            return;
+        }
+        if (!economy.withdrawPlayer(buyer, listing.price).transactionSuccess()) {
+            buyer.sendMessage(Component.text("Payment failed. Please try again."));
+            return;
+        }
+        if (listings.remove(listing.id) == null) {
+            economy.depositPlayer(buyer, listing.price);
+            return;
+        }
+        buyer.getInventory().addItem(listing.item.clone());
+        economy.depositPlayer(Bukkit.getOfflinePlayer(listing.seller), listing.price);
+        save();
+        buyer.sendMessage(Component.text("Purchased " + displayName(listing.item) + " for " + economy.format(listing.price) + "."));
+        open(buyer, holder.page, holder.query, holder.ownOnly);
+    }
+
+    @EventHandler
+    public void onChat(AsyncPlayerChatEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        if (!pendingSearch.containsKey(id)) return;
+        event.setCancelled(true);
+        String mode = pendingSearch.remove(id);
+        String query = event.getMessage().equalsIgnoreCase("cancel") ? "" : event.getMessage();
+        Bukkit.getScheduler().runTask(plugin, () -> open(event.getPlayer(), 0, query, mode.equals("own")));
+    }
+
+    private void setupEconomy() {
+        if (plugin.getServer().getPluginManager().getPlugin("Vault") == null) return;
+        RegisteredServiceProvider<Economy> registration = plugin.getServer().getServicesManager().getRegistration(Economy.class);
+        if (registration != null) economy = registration.getProvider();
+    }
+
+    private void load() {
+        if (!dataFile.exists()) return;
+        YamlConfiguration data = YamlConfiguration.loadConfiguration(dataFile);
+        nextId = data.getLong("next-id", 1);
+        ConfigurationSection section = data.getConfigurationSection("listings");
+        if (section == null) return;
+        for (String key : section.getKeys(false)) {
+            ConfigurationSection entry = section.getConfigurationSection(key);
+            if (entry == null) continue;
+            ItemStack item = entry.getItemStack("item");
+            String seller = entry.getString("seller");
+            if (item == null || seller == null) continue;
+            try {
+                Listing listing = new Listing(Long.parseLong(key), UUID.fromString(seller), entry.getString("seller-name", "Unknown"), entry.getDouble("price"), item, entry.getLong("created"));
+                listings.put(listing.id, listing);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+    }
+
+    private void save() {
+        YamlConfiguration data = new YamlConfiguration();
+        data.set("next-id", nextId);
+        for (Listing listing : listings.values()) {
+            String path = "listings." + listing.id;
+            data.set(path + ".seller", listing.seller.toString());
+            data.set(path + ".seller-name", listing.sellerName);
+            data.set(path + ".price", listing.price);
+            data.set(path + ".created", listing.created);
+            data.set(path + ".item", listing.item);
+        }
+        try {
+            data.save(dataFile);
+        } catch (IOException exception) {
+            plugin.getLogger().severe("Could not save Auction House data: " + exception.getMessage());
+        }
+    }
+
+    private enum SortMode {
+        LOWEST("Lowest Price"), HIGHEST("Highest Price"), RECENT("Recently Listed");
+        private final String label;
+        SortMode(String label) { this.label = label; }
+    }
+
+    private record EnchantmentMatch(String key, int level) {}
+
+    private static final class Listing {
+        private final long id;
+        private final UUID seller;
+        private final String sellerName;
+        private final double price;
+        private final ItemStack item;
+        private final long created;
+        private Listing(long id, UUID seller, String sellerName, double price, ItemStack item, long created) {
+            this.id = id; this.seller = seller; this.sellerName = sellerName; this.price = price; this.item = item.clone(); this.created = created;
+        }
+    }
+
+    private static final class AuctionHolder implements InventoryHolder {
+        private final Map<Integer, Long> slotListing = new HashMap<>();
+        private final String query;
+        private final boolean ownOnly;
+        private int page;
+        private Inventory inventory;
+        private AuctionHolder(int page, String query, boolean ownOnly) { this.page = page; this.query = query; this.ownOnly = ownOnly; }
+        @Override public Inventory getInventory() { return inventory; }
+    }
+}
