@@ -1,11 +1,9 @@
 package com.camdaloon.smpbasics;
 
 import net.kyori.adventure.text.Component;
-import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.RegisteredServiceProvider;
 
 import java.io.File;
 import java.io.IOException;
@@ -18,7 +16,8 @@ public final class MoneyFeature {
     private final SMPBasics plugin;
     private final File dataFile;
     private YamlConfiguration data;
-    private Economy economy;
+    private Object economy;
+    private Class<?> economyClass;
 
     public MoneyFeature(SMPBasics plugin) {
         this.plugin = plugin;
@@ -48,7 +47,7 @@ public final class MoneyFeature {
     public double getBalance(UUID player) {
         if (usesVault()) {
             refreshProvider();
-            return economy == null ? 0 : economy.getBalance(Bukkit.getOfflinePlayer(player));
+            return economy == null ? 0 : invokeNumber("getBalance", Bukkit.getOfflinePlayer(player));
         }
         return data.getDouble("balances." + player, 0);
     }
@@ -59,7 +58,7 @@ public final class MoneyFeature {
 
     public boolean deposit(UUID player, double amount) {
         if (!available() || !Double.isFinite(amount) || amount <= 0) return false;
-        if (usesVault()) return economy.depositPlayer(Bukkit.getOfflinePlayer(player), amount).transactionSuccess();
+        if (usesVault()) return invokeTransaction("depositPlayer", Bukkit.getOfflinePlayer(player), amount);
         data.set("balances." + player, BigDecimal.valueOf(getBalance(player)).add(BigDecimal.valueOf(amount)).doubleValue());
         save();
         return true;
@@ -67,7 +66,7 @@ public final class MoneyFeature {
 
     public boolean withdraw(UUID player, double amount) {
         if (!available() || !Double.isFinite(amount) || amount <= 0 || !has(player, amount)) return false;
-        if (usesVault()) return economy.withdrawPlayer(Bukkit.getOfflinePlayer(player), amount).transactionSuccess();
+        if (usesVault()) return invokeTransaction("withdrawPlayer", Bukkit.getOfflinePlayer(player), amount);
         data.set("balances." + player, BigDecimal.valueOf(getBalance(player)).subtract(BigDecimal.valueOf(amount)).doubleValue());
         save();
         return true;
@@ -78,11 +77,11 @@ public final class MoneyFeature {
         if (usesVault()) {
             refreshProvider();
             if (economy == null) return false;
-            double current = economy.getBalance(Bukkit.getOfflinePlayer(player));
+            double current = invokeNumber("getBalance", Bukkit.getOfflinePlayer(player));
             double difference = amount - current;
             return difference >= 0
-                ? economy.depositPlayer(Bukkit.getOfflinePlayer(player), difference).transactionSuccess()
-                : economy.withdrawPlayer(Bukkit.getOfflinePlayer(player), -difference).transactionSuccess();
+                ? invokeTransaction("depositPlayer", Bukkit.getOfflinePlayer(player), difference)
+                : invokeTransaction("withdrawPlayer", Bukkit.getOfflinePlayer(player), -difference);
         }
         data.set("balances." + player, amount);
         save();
@@ -92,7 +91,7 @@ public final class MoneyFeature {
     public String format(double amount) {
         if (usesVault()) {
             refreshProvider();
-            if (economy != null) return economy.format(amount);
+            if (economy != null) {\n                try { return String.valueOf(economy.getClass().getMethod("format", double.class).invoke(economy, amount)); }\n                catch (ReflectiveOperationException ignored) { }\n            }
         }
         return "$" + BigDecimal.valueOf(amount).stripTrailingZeros().toPlainString();
     }
@@ -162,10 +161,30 @@ public final class MoneyFeature {
     private void refreshProvider() {
         if (!usesVault()) {
             economy = null;
+            economyClass = null;
             return;
         }
-        RegisteredServiceProvider<Economy> registration = plugin.getServer().getServicesManager().getRegistration(Economy.class);
-        economy = registration == null ? null : registration.getProvider();
+        try {\n            org.bukkit.plugin.Plugin vault = plugin.getServer().getPluginManager().getPlugin("Vault");\n            if (vault == null || !vault.isEnabled()) { economy = null; economyClass = null; return; }\n            economyClass = vault.getClass().getClassLoader().loadClass("net.milkbowl.vault.economy.Economy");\n            Object registration = plugin.getServer().getServicesManager().getRegistration((Class) economyClass);\n            economy = registration == null ? null : registration.getClass().getMethod("getProvider").invoke(registration);\n        } catch (ReflectiveOperationException exception) {\n            economy = null;\n            economyClass = null;\n            plugin.getLogger().warning("Could not connect to the Vault economy provider: " + exception.getMessage());\n        }
+    }
+
+
+    private double invokeNumber(String method, Object player) {
+        try {
+            return ((Number) economy.getClass().getMethod(method, org.bukkit.OfflinePlayer.class).invoke(economy, player)).doubleValue();
+        } catch (ReflectiveOperationException exception) {
+            plugin.getLogger().warning("Vault economy call failed: " + exception.getMessage());
+            return 0;
+        }
+    }
+
+    private boolean invokeTransaction(String method, Object player, double amount) {
+        try {
+            Object response = economy.getClass().getMethod(method, org.bukkit.OfflinePlayer.class, double.class).invoke(economy, player, amount);
+            return (boolean) response.getClass().getMethod("transactionSuccess").invoke(response);
+        } catch (ReflectiveOperationException exception) {
+            plugin.getLogger().warning("Vault economy transaction failed: " + exception.getMessage());
+            return false;
+        }
     }
 
     private void load() {
