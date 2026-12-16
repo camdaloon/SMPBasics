@@ -2,38 +2,181 @@ package com.camdaloon.smpbasics;
 
 import net.kyori.adventure.text.Component;
 import net.milkbowl.vault.economy.Economy;
+import org.bukkit.Bukkit;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.RegisteredServiceProvider;
 
+import java.io.File;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Locale;
+import java.util.UUID;
+
 public final class MoneyFeature {
     private final SMPBasics plugin;
+    private final File dataFile;
+    private YamlConfiguration data;
     private Economy economy;
 
     public MoneyFeature(SMPBasics plugin) {
         this.plugin = plugin;
+        this.dataFile = new File(plugin.getDataFolder(), "money.yml");
+        load();
         refreshProvider();
-        plugin.getLifecycleManager().registerEventHandler(io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS, event -> {
-            event.registrar().register("money", "View your money balance.", (source, args) -> {
-                if (!plugin.getConfig().getBoolean("features.money", true)) {
-                    source.getSender().sendMessage("The money system is disabled.");
-                    return;
-                }
-                if (!(source.getSender() instanceof Player player)) {
-                    source.getSender().sendMessage("This command can only be used by a player.");
-                    return;
-                }
-                refreshProvider();
-                if (economy == null) {
-                    player.sendMessage(Component.text("No Vault-compatible economy provider is installed."));
-                    return;
-                }
-                player.sendMessage(Component.text("Your balance: " + economy.format(economy.getBalance(player))));
-            });
-        });
+        plugin.getLifecycleManager().registerEventHandler(io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS, event ->
+            event.registrar().register("money", "View or administer money balances.", (source, args) -> execute(source.getSender(), args))
+        );
+    }
+
+    public boolean enabled() {
+        return plugin.getConfig().getBoolean("features.money", true);
+    }
+
+    public boolean usesVault() {
+        return plugin.getConfig().getString("economy.money.provider", "internal").equalsIgnoreCase("vault");
+    }
+
+    public boolean available() {
+        if (!enabled()) return false;
+        if (!usesVault()) return true;
+        refreshProvider();
+        return economy != null;
+    }
+
+    public double getBalance(UUID player) {
+        if (usesVault()) {
+            refreshProvider();
+            return economy == null ? 0 : economy.getBalance(Bukkit.getOfflinePlayer(player));
+        }
+        return data.getDouble("balances." + player, 0);
+    }
+
+    public boolean has(UUID player, double amount) {
+        return available() && amount >= 0 && getBalance(player) >= amount;
+    }
+
+    public boolean deposit(UUID player, double amount) {
+        if (!available() || !Double.isFinite(amount) || amount <= 0) return false;
+        if (usesVault()) return economy.depositPlayer(Bukkit.getOfflinePlayer(player), amount).transactionSuccess();
+        data.set("balances." + player, BigDecimal.valueOf(getBalance(player)).add(BigDecimal.valueOf(amount)).doubleValue());
+        save();
+        return true;
+    }
+
+    public boolean withdraw(UUID player, double amount) {
+        if (!available() || !Double.isFinite(amount) || amount <= 0 || !has(player, amount)) return false;
+        if (usesVault()) return economy.withdrawPlayer(Bukkit.getOfflinePlayer(player), amount).transactionSuccess();
+        data.set("balances." + player, BigDecimal.valueOf(getBalance(player)).subtract(BigDecimal.valueOf(amount)).doubleValue());
+        save();
+        return true;
+    }
+
+    public boolean setBalance(UUID player, double amount) {
+        if (!available() || !Double.isFinite(amount) || amount < 0) return false;
+        if (usesVault()) {
+            refreshProvider();
+            if (economy == null) return false;
+            double current = economy.getBalance(Bukkit.getOfflinePlayer(player));
+            double difference = amount - current;
+            return difference >= 0
+                ? economy.depositPlayer(Bukkit.getOfflinePlayer(player), difference).transactionSuccess()
+                : economy.withdrawPlayer(Bukkit.getOfflinePlayer(player), -difference).transactionSuccess();
+        }
+        data.set("balances." + player, amount);
+        save();
+        return true;
+    }
+
+    public String format(double amount) {
+        if (usesVault()) {
+            refreshProvider();
+            if (economy != null) return economy.format(amount);
+        }
+        return "$" + BigDecimal.valueOf(amount).stripTrailingZeros().toPlainString();
+    }
+
+    public static double parseAmount(String input) {
+        String value = input.trim().toLowerCase(Locale.ROOT).replace(",", "");
+        BigDecimal multiplier = BigDecimal.ONE;
+        if (value.endsWith("k")) {
+            multiplier = BigDecimal.valueOf(1_000);
+            value = value.substring(0, value.length() - 1);
+        } else if (value.endsWith("m")) {
+            multiplier = BigDecimal.valueOf(1_000_000);
+            value = value.substring(0, value.length() - 1);
+        } else if (value.endsWith("b")) {
+            multiplier = BigDecimal.valueOf(1_000_000_000);
+            value = value.substring(0, value.length() - 1);
+        } else if (value.endsWith("t")) {
+            multiplier = BigDecimal.valueOf(1_000_000_000_000L);
+            value = value.substring(0, value.length() - 1);
+        }
+        return new BigDecimal(value).multiply(multiplier).setScale(2, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    private void execute(org.bukkit.command.CommandSender sender, String[] args) {
+        if (!enabled()) {
+            sender.sendMessage("The money system is disabled.");
+            return;
+        }
+        if (args.length == 0 && sender instanceof Player player) {
+            if (!available()) {
+                sender.sendMessage("The configured Vault economy provider is unavailable.");
+                return;
+            }
+            sender.sendMessage(Component.text("Your balance: " + format(getBalance(player.getUniqueId()))));
+            return;
+        }
+        if (args.length == 3 && sender.hasPermission("smpbasics.admin")) {
+            Player target = Bukkit.getPlayerExact(args[1]);
+            if (target == null) {
+                sender.sendMessage("That player must be online.");
+                return;
+            }
+            double amount;
+            try {
+                amount = parseAmount(args[2]);
+            } catch (NumberFormatException ex) {
+                sender.sendMessage("Enter a valid amount.");
+                return;
+            }
+            boolean changed = switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "give" -> deposit(target.getUniqueId(), amount);
+                case "take" -> withdraw(target.getUniqueId(), amount);
+                case "set" -> setBalance(target.getUniqueId(), amount);
+                default -> false;
+            };
+            if (!changed) {
+                sender.sendMessage("Could not update that balance. Check the amount and economy provider.");
+                return;
+            }
+            sender.sendMessage("Updated " + target.getName() + "'s balance to " + format(getBalance(target.getUniqueId())) + ".");
+            target.sendMessage(Component.text("Your balance is now " + format(getBalance(target.getUniqueId())) + "."));
+            return;
+        }
+        sender.sendMessage("Usage: /money | /money give <player> <amount> | /money take <player> <amount> | /money set <player> <amount>");
     }
 
     private void refreshProvider() {
+        if (!usesVault()) {
+            economy = null;
+            return;
+        }
         RegisteredServiceProvider<Economy> registration = plugin.getServer().getServicesManager().getRegistration(Economy.class);
         economy = registration == null ? null : registration.getProvider();
+    }
+
+    private void load() {
+        data = dataFile.exists() ? YamlConfiguration.loadConfiguration(dataFile) : new YamlConfiguration();
+    }
+
+    private void save() {
+        try {
+            data.save(dataFile);
+        } catch (IOException exception) {
+            plugin.getLogger().severe("Could not save money data: " + exception.getMessage());
+        }
     }
 }
