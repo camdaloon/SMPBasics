@@ -375,27 +375,47 @@ public final class AuctionHouseFeature implements Listener {
     }
 
     private void openInsertItem(Player player) {
-        SellHolder holder = new SellHolder();
-        Inventory inventory = Bukkit.createInventory(holder, 27, Component.text("Insert Item"));
+        openInsertItem(player, null);
+    }
+
+    private void openInsertItem(Player player, ItemStack selected) {
+        SellHolder holder = new SellHolder(selected);
+        Inventory inventory = Bukkit.createInventory(holder, 9, Component.text("Insert Item"));
         holder.inventory = inventory;
-        inventory.setItem(10, button(Material.RED_STAINED_GLASS_PANE, "Cancel", "Return to Your Items"));
-        inventory.setItem(12, button(Material.GRAY_STAINED_GLASS_PANE, "Select an item", "Click an item in your inventory below"));
-        inventory.setItem(14, button(Material.LIME_STAINED_GLASS_PANE, "Continue", "Select an item from your inventory"));
+        inventory.setItem(2, button(Material.RED_STAINED_GLASS_PANE, "Cancel", "Return to Your Items"));
+        if (selected == null) {
+            inventory.setItem(3, button(Material.GRAY_STAINED_GLASS_PANE, "Select an item", "Choose an item from your inventory below"));
+            inventory.setItem(4, button(Material.GRAY_STAINED_GLASS_PANE, "Select an item", "Choose an item from your inventory below"));
+            inventory.setItem(5, button(Material.GRAY_STAINED_GLASS_PANE, "Select an item", "Choose an item from your inventory below"));
+        } else {
+            inventory.setItem(3, button(Material.GRAY_STAINED_GLASS_PANE, "Selected item", "Your item is ready to list"));
+            inventory.setItem(4, selected.clone());
+            inventory.setItem(5, button(Material.GRAY_STAINED_GLASS_PANE, "Selected item", "Your item is ready to list"));
+        }
+        inventory.setItem(6, button(Material.LIME_STAINED_GLASS_PANE, "Continue", selected == null ? "Select an item first" : "Continue to set the price"));
         player.openInventory(inventory);
     }
 
     @EventHandler
     public void onInsertItemClick(InventoryClickEvent event) {
-        if (!(event.getView().getTopInventory().getHolder() instanceof SellHolder)) return;
+        if (!(event.getView().getTopInventory().getHolder() instanceof SellHolder holder)) return;
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) return;
         if (event.getClickedInventory() == event.getView().getBottomInventory()) {
             ItemStack selected = event.getCurrentItem();
             if (selected == null || selected.getType().isAir()) return;
-            pendingPriceItem.put(player.getUniqueId(), selected.clone());
+            openInsertItem(player, selected.clone());
+            return;
+        }
+        if (event.getClickedInventory() != event.getView().getTopInventory()) return;
+        if (event.getRawSlot() == 2) {
+            pendingPriceItem.remove(player.getUniqueId());
+            open(player, 0, "", true);
+        } else if (event.getRawSlot() == 6 && holder.selected != null) {
+            pendingPriceItem.put(player.getUniqueId(), holder.selected.clone());
             player.closeInventory();
             player.sendMessage(Component.text("Enter the listing price in chat, or type cancel."));
-        } else if (event.getRawSlot() == 10) open(player, 0, "", true);
+        }
     }
 
     @EventHandler
@@ -449,7 +469,9 @@ public final class AuctionHouseFeature implements Listener {
     }
 
     private static final class SellHolder implements InventoryHolder {
+        private final ItemStack selected;
         private Inventory inventory;
+        private SellHolder(ItemStack selected) { this.selected = selected == null ? null : selected.clone(); }
         @Override public Inventory getInventory() { return inventory; }
     }
 
