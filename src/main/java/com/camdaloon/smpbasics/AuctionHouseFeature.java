@@ -30,6 +30,7 @@ public final class AuctionHouseFeature implements Listener {
     private final SMPBasics plugin;
     private final Map<Long, Listing> listings = new LinkedHashMap<>();
     private final Map<UUID, String> pendingSearch = new HashMap<>();
+    private final Map<UUID, ItemStack> pendingPriceItem = new HashMap<>();
     private final File dataFile;
     private Economy economy;
     private SortMode sortMode = SortMode.LOWEST;
@@ -293,6 +294,11 @@ public final class AuctionHouseFeature implements Listener {
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player) || event.getClickedInventory() != event.getView().getTopInventory()) return;
         int slot = event.getRawSlot();
+        if (holder.ownOnly && slot >= 0 && slot < 27 && !holder.slotListing.containsKey(slot)) {
+            openInsertItem(player);
+            return;
+        }
+        if (holder.ownOnly && slot >= 27 && slot < 45) return;
         if (holder.slotListing.containsKey(slot)) {
             Listing listing = listings.get(holder.slotListing.get(slot));
             if (listing == null) return;
@@ -364,14 +370,83 @@ public final class AuctionHouseFeature implements Listener {
         open(buyer, holder.page, holder.query, holder.ownOnly);
     }
 
+    private void openInsertItem(Player player) {
+        SellHolder holder = new SellHolder();
+        Inventory inventory = Bukkit.createInventory(holder, 27, Component.text("Insert Item"));
+        holder.inventory = inventory;
+        inventory.setItem(10, button(Material.RED_STAINED_GLASS_PANE, "Cancel", "Return to Your Items"));
+        inventory.setItem(12, button(Material.GRAY_STAINED_GLASS_PANE, "Select an item", "Click an item in your inventory below"));
+        inventory.setItem(14, button(Material.LIME_STAINED_GLASS_PANE, "Continue", "Select an item from your inventory"));
+        player.openInventory(inventory);
+    }
+
+    @EventHandler
+    public void onInsertItemClick(InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof SellHolder)) return;
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (event.getClickedInventory() == event.getView().getBottomInventory()) {
+            ItemStack selected = event.getCurrentItem();
+            if (selected == null || selected.getType().isAir()) return;
+            pendingPriceItem.put(player.getUniqueId(), selected.clone());
+            player.closeInventory();
+            player.sendMessage(Component.text("Enter the listing price in chat, or type cancel."));
+        } else if (event.getRawSlot() == 10) open(player, 0, "", true);
+    }
+
     @EventHandler
     public void onChat(AsyncPlayerChatEvent event) {
         UUID id = event.getPlayer().getUniqueId();
-        if (!pendingSearch.containsKey(id)) return;
-        event.setCancelled(true);
-        String mode = pendingSearch.remove(id);
-        String query = event.getMessage().equalsIgnoreCase("cancel") ? "" : event.getMessage();
-        Bukkit.getScheduler().runTask(plugin, () -> open(event.getPlayer(), 0, query, mode.equals("own")));
+        if (pendingSearch.containsKey(id)) {
+            event.setCancelled(true);
+            String mode = pendingSearch.remove(id);
+            String query = event.getMessage().equalsIgnoreCase("cancel") ? "" : event.getMessage();
+            Bukkit.getScheduler().runTask(plugin, () -> open(event.getPlayer(), 0, query, mode.equals("own")));
+            return;
+        }
+        if (pendingPriceItem.containsKey(id)) {
+            event.setCancelled(true);
+            ItemStack item = pendingPriceItem.remove(id);
+            String input = event.getMessage();
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                Player player = Bukkit.getPlayer(id);
+                if (player == null) return;
+                if (input.equalsIgnoreCase("cancel")) { open(player, 0, "", true); return; }
+                try {
+                    double price = new BigDecimal(input).setScale(2, RoundingMode.HALF_UP).doubleValue();
+                    if (!Double.isFinite(price) || price <= 0) throw new NumberFormatException();
+                    createListingFromItem(player, item, price);
+                } catch (NumberFormatException ex) {
+                    player.sendMessage(Component.text("Enter a valid price, or type cancel."));
+                    pendingPriceItem.put(id, item);
+                }
+            });
+        }
+    }
+
+    private void createListingFromItem(Player player, ItemStack item, double price) {
+        if (economy == null) { player.sendMessage(Component.text("Auction House requires Vault and a Vault-compatible economy plugin.")); return; }
+        if (listings.values().stream().filter(l -> l.seller.equals(player.getUniqueId())).count() >= 27) {
+            player.sendMessage(Component.text("You can have at most 27 active listings."));
+            open(player, 0, "", true);
+            return;
+        }
+        if (!player.getInventory().containsAtLeast(item, item.getAmount())) {
+            player.sendMessage(Component.text("You no longer have that item."));
+            open(player, 0, "", true);
+            return;
+        }
+        player.getInventory().removeItem(item.clone());
+        Listing listing = new Listing(nextId++, player.getUniqueId(), player.getName(), price, item, System.currentTimeMillis());
+        listings.put(listing.id, listing);
+        save();
+        player.sendMessage(Component.text("Listed " + item.getAmount() + "x " + displayName(item) + " for " + economy.format(price) + " with no tax."));
+        open(player, 0, "", true);
+    }
+
+    private static final class SellHolder implements InventoryHolder {
+        private Inventory inventory;
+        @Override public Inventory getInventory() { return inventory; }
     }
 
     private void setupEconomy() {
