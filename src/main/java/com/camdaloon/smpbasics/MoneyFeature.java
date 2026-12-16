@@ -16,6 +16,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.lang.reflect.Proxy;
+import java.lang.reflect.InvocationTargetException;
 
 public final class MoneyFeature {
     private final SMPBasics plugin;
@@ -28,11 +30,12 @@ public final class MoneyFeature {
         this.dataFile = new File(plugin.getDataFolder(), "money.yml");
         load();
         refreshProvider();
+        registerVaultBridge();
         plugin.getLifecycleManager().registerEventHandler(io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS, event -> {
             event.registrar().register("money", "View or administer money balances.", new BasicCommand() {
                 @Override public void execute(CommandSourceStack source, String[] args) { executeMoney(source.getSender(), args); }
                 @Override public Collection<String> suggest(CommandSourceStack source, String[] args) {
-                    if (args.length == 1 && source.getSender().hasPermission("smpbasics.admin")) return matching(List.of("give", "take", "set"), args[0]);
+                    if (args.length == 1 && source.getSender().hasPermission("smpbasics.admin")) return matching(List.of("give", "add", "take", "set"), args[0]);
                     if (args.length == 2 && args.length > 1 && source.getSender().hasPermission("smpbasics.admin")) return onlineNames(args[1]);
                     if (args.length == 3 && source.getSender().hasPermission("smpbasics.admin")) return matching(List.of("100", "1k", "10k", "1m", "2.1m"), args[2]);
                     return List.of();
@@ -149,7 +152,7 @@ public final class MoneyFeature {
             double amount;
             try { amount = parseAmount(args[2]); } catch (NumberFormatException ex) { sender.sendMessage("Enter a valid amount."); return; }
             boolean changed = switch (args[0].toLowerCase(Locale.ROOT)) {
-                case "give" -> deposit(target.getUniqueId(), amount);
+                case "give", "add" -> deposit(target.getUniqueId(), amount);
                 case "take" -> withdraw(target.getUniqueId(), amount);
                 case "set" -> setBalance(target.getUniqueId(), amount);
                 default -> false;
@@ -159,7 +162,7 @@ public final class MoneyFeature {
             target.sendMessage(Component.text("Your balance is now " + format(getBalance(target.getUniqueId())) + "."));
             return;
         }
-        sender.sendMessage("Usage: /money | /money give <player> <amount> | /money take <player> <amount> | /money set <player> <amount>");
+        sender.sendMessage("Usage: /money | /money give <player> <amount> | /money add <player> <amount> | /money take <player> <amount> | /money set <player> <amount>");
     }
 
     private void executePay(org.bukkit.command.CommandSender sender, String[] args) {
@@ -192,6 +195,85 @@ public final class MoneyFeature {
     private Collection<String> matching(Collection<String> options, String prefix) {
         String lower = prefix.toLowerCase(Locale.ROOT);
         return options.stream().filter(value -> value.toLowerCase(Locale.ROOT).startsWith(lower)).toList();
+    }
+
+
+    private void registerVaultBridge() {
+        if (usesVault() || !enabled()) return;
+        try {
+            org.bukkit.plugin.Plugin vault = plugin.getServer().getPluginManager().getPlugin("Vault");
+            if (vault == null || !vault.isEnabled()) return;
+            ClassLoader loader = vault.getClass().getClassLoader();
+            Class<?> economyApi = loader.loadClass("net.milkbowl.vault.economy.Economy");
+            Object bridge = Proxy.newProxyInstance(loader, new Class<?>[]{economyApi}, (proxy, method, args) -> {
+                String name = method.getName();
+                Object[] values = args == null ? new Object[0] : args;
+                if (name.equals("toString")) return "SMPBasics internal Vault economy bridge";
+                if (name.equals("hashCode")) return System.identityHashCode(proxy);
+                if (name.equals("equals")) return proxy == values[0];
+                if (name.equals("isEnabled")) return enabled() && !usesVault();
+                if (name.equals("getName")) return "SMPBasics";
+                if (name.equals("hasBankSupport")) return false;
+                if (name.equals("fractionalDigits")) return 2;
+                if (name.equals("currencyNamePlural")) return "dollars";
+                if (name.equals("currencyNameSingular")) return "dollar";
+                if (name.equals("format")) return "$" + format(((Number) values[0]).doubleValue()).substring(1);
+                if (name.equals("hasAccount") || name.equals("has")) {
+                    UUID id = vaultPlayerId(values[0]);
+                    return id != null && (name.equals("hasAccount") || getBalance(id) >= ((Number) values[1]).doubleValue());
+                }
+                if (name.equals("getBalance")) {
+                    UUID id = vaultPlayerId(values[0]);
+                    return id == null ? 0.0 : getBalance(id);
+                }
+                if (name.equals("depositPlayer") || name.equals("withdrawPlayer")) {
+                    UUID id = vaultPlayerId(values[0]);
+                    double amount = ((Number) values[1]).doubleValue();
+                    boolean success = id != null && (name.equals("depositPlayer") ? deposit(id, amount) : withdraw(id, amount));
+                    double balance = id == null ? 0.0 : getBalance(id);
+                    return vaultResponse(loader, amount, balance, success);
+                }
+                if (name.equals("createPlayerAccount")) return true;
+                if (name.equals("getBanks")) return java.util.Collections.emptyList();
+                if (name.equals("createBank") || name.equals("deleteBank") || name.startsWith("bank") || name.equals("isBankOwner") || name.equals("isBankMember")) {
+                    if (name.equals("bankBalance") || name.equals("bankHas") || name.equals("bankWithdraw") || name.equals("bankDeposit")) return vaultResponse(loader, 0.0, 0.0, false);
+                    if (name.equals("bankBalance")) return 0.0;
+                    return false;
+                }
+                Class<?> result = method.getReturnType();
+                if (result == boolean.class) return false;
+                if (result == int.class) return -1;
+                if (result == double.class) return 0.0;
+                return null;
+            });
+            Class<?> priorityClass = loader.loadClass("org.bukkit.plugin.ServicePriority");
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            Object priority = Enum.valueOf((Class<? extends Enum>) priorityClass.asSubclass(Enum.class), "High");
+            plugin.getServer().getServicesManager().getClass()
+                .getMethod("register", Class.class, Object.class, org.bukkit.plugin.Plugin.class, priorityClass)
+                .invoke(plugin.getServer().getServicesManager(), economyApi, bridge, plugin, priority);
+            plugin.getLogger().info("Registered SMPBasics built-in money with Vault.");
+        } catch (ReflectiveOperationException exception) {
+            plugin.getLogger().warning("Could not expose the built-in money economy to Vault: " + exception.getMessage());
+        }
+    }
+
+    private UUID vaultPlayerId(Object value) {
+        if (value instanceof org.bukkit.OfflinePlayer player) return player.getUniqueId();
+        if (value instanceof String playerName) {
+            org.bukkit.OfflinePlayer player = Bukkit.getOfflinePlayer(playerName);
+            return player.getUniqueId();
+        }
+        return null;
+    }
+
+    private Object vaultResponse(ClassLoader loader, double amount, double balance, boolean success) throws ReflectiveOperationException {
+        Class<?> responseClass = loader.loadClass("net.milkbowl.vault.economy.EconomyResponse");
+        Class<?> typeClass = loader.loadClass("net.milkbowl.vault.economy.EconomyResponse$ResponseType");
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        Object type = Enum.valueOf((Class<? extends Enum>) typeClass.asSubclass(Enum.class), success ? "SUCCESS" : "FAILURE");
+        return responseClass.getConstructor(double.class, double.class, typeClass, String.class)
+            .newInstance(amount, balance, type, success ? "" : "Transaction failed");
     }
 
     private void refreshProvider() {
