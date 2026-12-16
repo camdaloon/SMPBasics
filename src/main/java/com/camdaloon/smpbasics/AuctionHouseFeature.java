@@ -258,6 +258,10 @@ public final class AuctionHouseFeature implements Listener {
         };
     }
 
+    private String formatPrice(double price) {
+        return economy == null ? String.format(Locale.US, "%.2f", price) : economy.format(price);
+    }
+
     private ItemStack filterButton() {
         ItemStack item = new ItemStack(Material.HOPPER);
         ItemMeta meta = item.getItemMeta();
