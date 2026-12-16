@@ -235,11 +235,9 @@ public final class MoneyFeature {
                 }
                 if (name.equals("createPlayerAccount")) return true;
                 if (name.equals("getBanks")) return java.util.Collections.emptyList();
-                if (name.equals("createBank") || name.equals("deleteBank") || name.startsWith("bank") || name.equals("isBankOwner") || name.equals("isBankMember")) {
-                    if (name.equals("bankBalance") || name.equals("bankHas") || name.equals("bankWithdraw") || name.equals("bankDeposit")) return vaultResponse(loader, 0.0, 0.0, false);
-                    if (name.equals("bankBalance")) return 0.0;
-                    return false;
-                }
+                if (name.equals("bankBalance")) return 0.0;
+                if (name.equals("bankHas") || name.equals("isBankOwner") || name.equals("isBankMember")) return false;
+                if (name.equals("bankWithdraw") || name.equals("bankDeposit") || name.equals("createBank") || name.equals("deleteBank")) return vaultResponse(loader, 0.0, 0.0, false);
                 Class<?> result = method.getReturnType();
                 if (result == boolean.class) return false;
                 if (result == int.class) return -1;
