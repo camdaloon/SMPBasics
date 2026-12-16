@@ -1,6 +1,14 @@
 package com.camdaloon.smpbasics;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.key.Key;
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.data.dialog.DialogBase;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.body.DialogBody;
+import io.papermc.paper.registry.data.dialog.input.DialogInput;
+import io.papermc.paper.registry.data.dialog.type.DialogType;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
@@ -10,7 +18,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -328,11 +335,7 @@ public final class AuctionHouseFeature implements Listener {
             }
             case 48 -> player.sendMessage(Component.text("Quick Buy is coming in the next Auction House stage."));
             case 49 -> open(player, holder.page, holder.query, holder.ownOnly);
-            case 50 -> {
-                pendingSearch.put(player.getUniqueId(), holder.ownOnly ? "own" : "auction");
-                player.closeInventory();
-                player.sendMessage(Component.text("Type your Auction House search in chat. Type cancel to stop."));
-            }
+            case 50 -> openSearchDialog(player, holder.ownOnly);
             case 51 -> open(player, 0, "", true);
             case 52 -> {
                 if (holder.ownOnly) player.sendMessage(Component.text("Transaction history will be added in the next stage."));
@@ -374,6 +377,102 @@ public final class AuctionHouseFeature implements Listener {
         open(buyer, holder.page, holder.query, holder.ownOnly);
     }
 
+    private final Map<UUID, Boolean> searchMode = new HashMap<>();
+    private final Map<UUID, PendingListing> pendingConfirmation = new HashMap<>();
+
+    private void openSearchDialog(Player player, boolean ownOnly) {
+        searchMode.put(player.getUniqueId(), ownOnly);
+        Dialog dialog = Dialog.create(builder -> builder.empty()
+            .base(DialogBase.builder(Component.text("Search Auction"))
+                .body(List.of(DialogBody.item(new ItemStack(Material.TORCH))))
+                .inputs(List.of(DialogInput.text("search", 500, Component.text("Search"), true, "", 128, null)))
+                .build())
+            .type(DialogType.multiAction(List.of(
+                ActionButton.builder(Component.text("Cancel", net.kyori.adventure.text.format.NamedTextColor.RED)).action(DialogAction.customClick(Key.key("smpbasics:ah.search.cancel"), null)).build(),
+                ActionButton.builder(Component.text("Search", net.kyori.adventure.text.format.NamedTextColor.GREEN)).action(DialogAction.customClick(Key.key("smpbasics:ah.search.submit"), null)).build()
+            ), null, 2))
+        );
+        player.showDialog(dialog);
+    }
+
+    private void openPriceDialog(Player player, ItemStack item) {
+        Dialog dialog = Dialog.create(builder -> builder.empty()
+            .base(DialogBase.builder(Component.text("Type price"))
+                .body(List.of(DialogBody.item(item), DialogBody.plainMessage(Component.text("Price"))))
+                .inputs(List.of(DialogInput.text("price", 500, Component.text("Price"), true, "", 32, null)))
+                .build())
+            .type(DialogType.multiAction(List.of(
+                ActionButton.builder(Component.text("Continue", net.kyori.adventure.text.format.NamedTextColor.GREEN)).action(DialogAction.customClick(Key.key("smpbasics:ah.price.continue"), null)).build(),
+                ActionButton.builder(Component.text("Cancel", net.kyori.adventure.text.format.NamedTextColor.RED)).action(DialogAction.customClick(Key.key("smpbasics:ah.price.cancel"), null)).build()
+            ), null, 1))
+        );
+        player.showDialog(dialog);
+    }
+
+    private void openSellConfirmation(Player player, ItemStack item, double price) {
+        pendingConfirmation.put(player.getUniqueId(), new PendingListing(item, price));
+        Dialog dialog = Dialog.create(builder -> builder.empty()
+            .base(DialogBase.builder(Component.text("Are you sure you want to sell this?"))
+                .body(List.of(DialogBody.item(item), DialogBody.plainMessage(Component.text(formatPrice(price) + " (No listing tax)"))))
+                .build())
+            .type(DialogType.multiAction(List.of(
+                ActionButton.builder(Component.text("Cancel", net.kyori.adventure.text.format.NamedTextColor.RED)).action(DialogAction.customClick(Key.key("smpbasics:ah.sell.cancel"), null)).build(),
+                ActionButton.builder(Component.text("Confirm", net.kyori.adventure.text.format.NamedTextColor.GREEN)).action(DialogAction.customClick(Key.key("smpbasics:ah.sell.confirm"), null)).build()
+            ), null, 2))
+        );
+        player.showDialog(dialog);
+    }
+
+    private record PendingListing(ItemStack item, double price) {
+        private PendingListing { item = item.clone(); }
+    }
+
+    @EventHandler
+    public void onAuctionDialogClick(io.papermc.paper.event.player.PlayerCustomClickEvent event) {
+        if (!event.getIdentifier().namespace().equals("smpbasics")) return;
+        String action = event.getIdentifier().value();
+        if (!action.startsWith("ah.")) return;
+        if (!(event.getCommonConnection() instanceof PlayerGameConnection connection)) return;
+        Player player = connection.getPlayer();
+        io.papermc.paper.dialog.DialogResponseView response = event.getDialogResponseView();
+        switch (action) {
+            case "ah.search.submit" -> {
+                String query = response == null ? "" : response.getText("search");
+                boolean own = searchMode.getOrDefault(player.getUniqueId(), false);
+                searchMode.remove(player.getUniqueId());
+                open(player, 0, query == null ? "" : query, own);
+            }
+            case "ah.search.cancel" -> searchMode.remove(player.getUniqueId());
+            case "ah.price.continue" -> {
+                ItemStack item = pendingPriceItem.get(player.getUniqueId());
+                String value = response == null ? null : response.getText("price");
+                if (item == null) return;
+                try {
+                    double price = new BigDecimal(value == null ? "" : value).setScale(2, RoundingMode.HALF_UP).doubleValue();
+                    if (!Double.isFinite(price) || price <= 0) throw new NumberFormatException();
+                    openSellConfirmation(player, item, price);
+                } catch (NumberFormatException ex) {
+                    player.sendMessage(Component.text("Enter a valid price greater than zero."));
+                    openPriceDialog(player, item);
+                }
+            }
+            case "ah.price.cancel" -> {
+                pendingPriceItem.remove(player.getUniqueId());
+                open(player, 0, "", true);
+            }
+            case "ah.sell.confirm" -> {
+                PendingListing pending = pendingConfirmation.remove(player.getUniqueId());
+                pendingPriceItem.remove(player.getUniqueId());
+                if (pending != null) createListingFromItem(player, pending.item(), pending.price());
+            }
+            case "ah.sell.cancel" -> {
+                pendingConfirmation.remove(player.getUniqueId());
+                pendingPriceItem.remove(player.getUniqueId());
+                open(player, 0, "", true);
+            }
+        }
+    }
+
     private void openInsertItem(Player player) {
         openInsertItem(player, null);
     }
@@ -413,38 +512,7 @@ public final class AuctionHouseFeature implements Listener {
             open(player, 0, "", true);
         } else if (event.getRawSlot() == 6 && holder.selected != null) {
             pendingPriceItem.put(player.getUniqueId(), holder.selected.clone());
-            player.closeInventory();
-            player.sendMessage(Component.text("Enter the listing price in chat, or type cancel."));
-        }
-    }
-
-    @EventHandler
-    public void onChat(AsyncPlayerChatEvent event) {
-        UUID id = event.getPlayer().getUniqueId();
-        if (pendingSearch.containsKey(id)) {
-            event.setCancelled(true);
-            String mode = pendingSearch.remove(id);
-            String query = event.getMessage().equalsIgnoreCase("cancel") ? "" : event.getMessage();
-            Bukkit.getScheduler().runTask(plugin, () -> open(event.getPlayer(), 0, query, mode.equals("own")));
-            return;
-        }
-        if (pendingPriceItem.containsKey(id)) {
-            event.setCancelled(true);
-            ItemStack item = pendingPriceItem.remove(id);
-            String input = event.getMessage();
-            Bukkit.getScheduler().runTask(plugin, () -> {
-                Player player = Bukkit.getPlayer(id);
-                if (player == null) return;
-                if (input.equalsIgnoreCase("cancel")) { open(player, 0, "", true); return; }
-                try {
-                    double price = new BigDecimal(input).setScale(2, RoundingMode.HALF_UP).doubleValue();
-                    if (!Double.isFinite(price) || price <= 0) throw new NumberFormatException();
-                    createListingFromItem(player, item, price);
-                } catch (NumberFormatException ex) {
-                    player.sendMessage(Component.text("Enter a valid price, or type cancel."));
-                    pendingPriceItem.put(id, item);
-                }
-            });
+            openPriceDialog(player, holder.selected);
         }
     }
 
@@ -476,7 +544,6 @@ public final class AuctionHouseFeature implements Listener {
     }
 
     private void setupEconomy() {
-        if (plugin.getServer().getPluginManager().getPlugin("Vault") == null) return;
         RegisteredServiceProvider<Economy> registration = plugin.getServer().getServicesManager().getRegistration(Economy.class);
         if (registration != null) economy = registration.getProvider();
     }
