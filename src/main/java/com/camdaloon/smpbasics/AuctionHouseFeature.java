@@ -120,21 +120,40 @@ public final class AuctionHouseFeature implements Listener {
         int pages = Math.max(1, (visible.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         int safePage = Math.max(0, Math.min(page, pages - 1));
         holder.page = safePage;
-        for (int i = 0; i < PAGE_SIZE; i++) {
-            int index = safePage * PAGE_SIZE + i;
-            if (index >= visible.size()) break;
-            Listing listing = visible.get(index);
-            ItemStack display = listing.item.clone();
-            ItemMeta meta = display.getItemMeta();
-            List<Component> lore = new ArrayList<>(meta.lore() == null ? List.of() : meta.lore());
-            lore.add(Component.empty());
-            lore.add(Component.text("Price: " + (economy == null ? String.format(Locale.US, "%.2f", listing.price) : economy.format(listing.price))));
-            lore.add(Component.text("Seller: " + listing.sellerName));
-            lore.add(Component.text(ownOnly ? "Click to cancel and return" : "Click to purchase"));
-            meta.lore(lore);
-            display.setItemMeta(meta);
-            inventory.setItem(i, display);
-            holder.slotListing.put(i, listing.id);
+        if (ownOnly) {
+            for (int i = 0; i < 27; i++) {
+                if (i < visible.size()) {
+                    Listing listing = visible.get(i);
+                    ItemStack display = listing.item.clone();
+                    ItemMeta meta = display.getItemMeta();
+                    List<Component> lore = new ArrayList<>(meta.lore() == null ? List.of() : meta.lore());
+                    lore.add(Component.empty());
+                    lore.add(Component.text("Price: " + formatPrice(listing.price)));
+                    lore.add(Component.text("Click to cancel and return"));
+                    meta.lore(lore);
+                    display.setItemMeta(meta);
+                    inventory.setItem(i, display);
+                    holder.slotListing.put(i, listing.id);
+                } else inventory.setItem(i, button(Material.GRAY_STAINED_GLASS_PANE, "Click to sell an item", "Click to choose an item to list"));
+            }
+            for (int i = 27; i < 45; i++) inventory.setItem(i, button(Material.RED_STAINED_GLASS_PANE, "Unavailable", "You can list up to 27 items"));
+        } else {
+            for (int i = 0; i < PAGE_SIZE; i++) {
+                int index = safePage * PAGE_SIZE + i;
+                if (index >= visible.size()) break;
+                Listing listing = visible.get(index);
+                ItemStack display = listing.item.clone();
+                ItemMeta meta = display.getItemMeta();
+                List<Component> lore = new ArrayList<>(meta.lore() == null ? List.of() : meta.lore());
+                lore.add(Component.empty());
+                lore.add(Component.text("Price: " + formatPrice(listing.price)));
+                lore.add(Component.text("Seller: " + listing.sellerName));
+                lore.add(Component.text("Click to purchase"));
+                meta.lore(lore);
+                display.setItemMeta(meta);
+                inventory.setItem(i, display);
+                holder.slotListing.put(i, listing.id);
+            }
         }
         inventory.setItem(47, filterButton());
         inventory.setItem(48, button(Material.ENDER_CHEST, "Quick Buy", "Click to view"));
@@ -143,7 +162,7 @@ public final class AuctionHouseFeature implements Listener {
         inventory.setItem(51, button(Material.CHEST, "Your Items", "Click to view your items"));
         if (ownOnly) inventory.setItem(52, button(Material.WRITABLE_BOOK, "Transactions", "Click to view your transactions"));
         if (safePage > 0) inventory.setItem(45, button(Material.ARROW, "Previous Page", "Click to view previous page"));
-        if (safePage + 1 < pages) inventory.setItem(53, button(Material.ARROW, "Next Page", "Click to view next page"));
+        inventory.setItem(53, button(Material.ARROW, "Next Page", "Click to view next page"));
         player.openInventory(inventory);
     }
 
