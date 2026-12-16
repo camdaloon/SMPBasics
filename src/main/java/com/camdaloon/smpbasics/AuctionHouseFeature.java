@@ -99,6 +99,11 @@ public final class AuctionHouseFeature implements Listener {
             player.sendMessage(Component.text("The configured money economy is unavailable or disabled."));
             return;
         }
+        int maxSlots = Math.max(1, plugin.getConfig().getInt("auction-house.max-listing-slots", 27));
+        if (listings.values().stream().filter(l -> l.seller.equals(player.getUniqueId())).count() >= maxSlots) {
+            player.sendMessage(Component.text("You can have at most " + maxSlots + " active listings."));
+            return;
+        }
         if (!Double.isFinite(price) || price <= 0) {
             player.sendMessage(Component.text("Price must be greater than zero."));
             return;
@@ -141,7 +146,8 @@ public final class AuctionHouseFeature implements Listener {
                     holder.slotListing.put(i, listing.id);
                 } else inventory.setItem(i, button(Material.GRAY_STAINED_GLASS_PANE, "Click to sell an item", "Click to choose an item to list"));
             }
-            for (int i = 27; i < 45; i++) inventory.setItem(i, button(Material.RED_STAINED_GLASS_PANE, "Unavailable", "You can list up to 27 items"));
+            int maxSlots = Math.max(1, plugin.getConfig().getInt("auction-house.max-listing-slots", 27));
+            for (int i = 27; i < 45; i++) inventory.setItem(i, button(Material.RED_STAINED_GLASS_PANE, "Unavailable", "Your configured listing limit is " + maxSlots));
         } else {
             for (int i = 0; i < PAGE_SIZE; i++) {
                 int index = safePage * PAGE_SIZE + i;
@@ -150,8 +156,7 @@ public final class AuctionHouseFeature implements Listener {
                 ItemStack display = listing.item.clone();
                 ItemMeta meta = display.getItemMeta();
                 List<Component> lore = new ArrayList<>(meta.lore() == null ? List.of() : meta.lore());
-                lore.add(Component.empty());
-                lore.add(Component.text("Price: " + formatPrice(listing.price)));
+                lore.add(Component.text(formatPrice(listing.price), net.kyori.adventure.text.format.NamedTextColor.GREEN));
                 lore.add(Component.text("Seller: " + listing.sellerName));
                 lore.add(Component.text("Click to purchase"));
                 meta.lore(lore);
@@ -311,7 +316,6 @@ public final class AuctionHouseFeature implements Listener {
             Listing listing = listings.get(holder.slotListing.get(slot));
             if (listing == null) return;
             if (listing.seller.equals(player.getUniqueId())) {
-                if (!listing.seller.equals(player.getUniqueId())) return;
                 if (!player.getInventory().addItem(listing.item.clone()).isEmpty()) {
                     player.sendMessage(Component.text("Your inventory is full."));
                     return;
@@ -532,7 +536,7 @@ public final class AuctionHouseFeature implements Listener {
         Listing listing = new Listing(nextId++, player.getUniqueId(), player.getName(), price, item, System.currentTimeMillis());
         listings.put(listing.id, listing);
         save();
-        player.sendMessage(Component.text("Listed " + item.getAmount() + "x " + displayName(item) + " for " + economy.format(price) + "."));
+        player.sendMessage(Component.text("Listed " + item.getAmount() + "x " + displayName(item) + " for " + plugin.getMoneyFeature().format(price) + "."));
         open(player, 0, "", true);
     }
 
