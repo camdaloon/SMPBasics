@@ -385,7 +385,7 @@ public final class AuctionHouseFeature implements Listener {
         searchMode.put(player.getUniqueId(), ownOnly);
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("Search Auction"))
-                .body(List.of(DialogBody.item(new ItemStack(Material.TORCH))))
+                .body(List.of(DialogBody.item(new ItemStack(Material.TORCH)).build()))
                 .inputs(List.of(DialogInput.text("search", 500, Component.text("Search"), true, "", 128, null)))
                 .build())
             .type(DialogType.multiAction(List.of(
@@ -399,7 +399,7 @@ public final class AuctionHouseFeature implements Listener {
     private void openPriceDialog(Player player, ItemStack item) {
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("Type price"))
-                .body(List.of(DialogBody.item(item), DialogBody.plainMessage(Component.text("Price"))))
+                .body(List.of(DialogBody.item(item).build(), DialogBody.plainMessage(Component.text("Price"))))
                 .inputs(List.of(DialogInput.text("price", 500, Component.text("Price"), true, "", 32, null)))
                 .build())
             .type(DialogType.multiAction(List.of(
