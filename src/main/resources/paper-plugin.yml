@@ -3,3 +3,10 @@ version: '${version}'
 main: com.camdaloon.smpbasics.SMPBasics
 api-version: '1.21.11'
 bootstrapper: com.camdaloon.smpbasics.SMPBasicsBootstrap
+
+dependencies:
+  server:
+    Vault:
+      load: BEFORE
+      required: false
+      join-classpath: true
