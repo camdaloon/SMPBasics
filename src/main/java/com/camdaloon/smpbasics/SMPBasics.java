@@ -77,7 +77,7 @@ public final class SMPBasics extends JavaPlugin implements Listener {
     }
 
 
-    private void openMainMenu(Player player) {
+    public MoneyFeature getMoneyFeature() {\n        return moneyFeature;\n    }\n\n    public ShardFeature getShardFeature() {\n        return shardFeature;\n    }\n\n    private void openMainMenu(Player player) {
         List<ActionButton> buttons = new ArrayList<>();
         addButton(buttons, "Auction House", "auction-house", "auction", "Browse player listings and manage your auctions.");
         addButton(buttons, "Quick Buy", "quick-buy", "quickbuy", "Configure quick purchases from auction listings.");
