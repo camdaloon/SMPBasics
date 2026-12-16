@@ -2,6 +2,8 @@
 features:
   main-menu: true
   auction-house: true
+  money: true
+  shards: true
   quick-buy: true
   shop: true
   settings: true
@@ -22,3 +24,9 @@ features:
 menu:
   title: "<bold><gold>Server Options"
   subtitle: "<gray>Choose an option below."
+
+economy:
+  money:
+    provider: vault
+  shards:
+    starting-balance: 0
