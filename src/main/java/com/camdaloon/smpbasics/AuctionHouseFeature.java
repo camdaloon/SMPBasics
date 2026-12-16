@@ -197,6 +197,7 @@ public final class AuctionHouseFeature implements Listener {
                 if (!found) return false;
                 continue;
             }
+            if (token.matches("[ivx]+|\\d+")) continue;
             String expanded = expand(token);
             if (!name.contains(expanded) && !name.replace(" ", "").contains(expanded.replace(" ", ""))) return false;
         }
