@@ -35,10 +35,10 @@ public final class SMPBasics extends JavaPlugin implements Listener {
     public void onEnable() {
         saveDefaultConfig();
         getServer().getPluginManager().registerEvents(this, this);
+        moneyFeature = new MoneyFeature(this);
+        shardFeature = new ShardFeature(this);
         auctionHouse = new AuctionHouseFeature(this);
         auctionHouse.registerCommands();
-        shardFeature = new ShardFeature(this);
-        moneyFeature = new MoneyFeature(this);
         if (getServer().getPluginManager().getPermission("smpbasics.admin") == null) {
             getServer().getPluginManager().addPermission(new Permission("smpbasics.admin", PermissionDefault.OP));
         }
@@ -77,7 +77,15 @@ public final class SMPBasics extends JavaPlugin implements Listener {
     }
 
 
-    public MoneyFeature getMoneyFeature() {\n        return moneyFeature;\n    }\n\n    public ShardFeature getShardFeature() {\n        return shardFeature;\n    }\n\n    private void openMainMenu(Player player) {
+    public MoneyFeature getMoneyFeature() {
+        return moneyFeature;
+    }
+
+    public ShardFeature getShardFeature() {
+        return shardFeature;
+    }
+
+    private void openMainMenu(Player player) {
         List<ActionButton> buttons = new ArrayList<>();
         addButton(buttons, "Auction House", "auction-house", "auction", "Browse player listings and manage your auctions.");
         addButton(buttons, "Quick Buy", "quick-buy", "quickbuy", "Configure quick purchases from auction listings.");
