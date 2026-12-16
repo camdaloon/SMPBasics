@@ -91,7 +91,10 @@ public final class MoneyFeature {
     public String format(double amount) {
         if (usesVault()) {
             refreshProvider();
-            if (economy != null) {\n                try { return String.valueOf(economy.getClass().getMethod("format", double.class).invoke(economy, amount)); }\n                catch (ReflectiveOperationException ignored) { }\n            }
+            if (economy != null) {
+                try { return String.valueOf(economy.getClass().getMethod("format", double.class).invoke(economy, amount)); }
+                catch (ReflectiveOperationException ignored) { }
+            }
         }
         return "$" + BigDecimal.valueOf(amount).stripTrailingZeros().toPlainString();
     }
@@ -164,7 +167,17 @@ public final class MoneyFeature {
             economyClass = null;
             return;
         }
-        try {\n            org.bukkit.plugin.Plugin vault = plugin.getServer().getPluginManager().getPlugin("Vault");\n            if (vault == null || !vault.isEnabled()) { economy = null; economyClass = null; return; }\n            economyClass = vault.getClass().getClassLoader().loadClass("net.milkbowl.vault.economy.Economy");\n            Object registration = plugin.getServer().getServicesManager().getRegistration((Class) economyClass);\n            economy = registration == null ? null : registration.getClass().getMethod("getProvider").invoke(registration);\n        } catch (ReflectiveOperationException exception) {\n            economy = null;\n            economyClass = null;\n            plugin.getLogger().warning("Could not connect to the Vault economy provider: " + exception.getMessage());\n        }
+        try {
+            org.bukkit.plugin.Plugin vault = plugin.getServer().getPluginManager().getPlugin("Vault");
+            if (vault == null || !vault.isEnabled()) { economy = null; economyClass = null; return; }
+            economyClass = vault.getClass().getClassLoader().loadClass("net.milkbowl.vault.economy.Economy");
+            Object registration = plugin.getServer().getServicesManager().getRegistration((Class) economyClass);
+            economy = registration == null ? null : registration.getClass().getMethod("getProvider").invoke(registration);
+        } catch (ReflectiveOperationException exception) {
+            economy = null;
+            economyClass = null;
+            plugin.getLogger().warning("Could not connect to the Vault economy provider: " + exception.getMessage());
+        }
     }
 
 
