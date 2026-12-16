@@ -414,7 +414,7 @@ public final class AuctionHouseFeature implements Listener {
         pendingConfirmation.put(player.getUniqueId(), new PendingListing(item, price));
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("Are you sure you want to sell this?"))
-                .body(List.of(DialogBody.item(item), DialogBody.plainMessage(Component.text(formatPrice(price) + " (No listing tax)"))))
+                .body(List.of(DialogBody.item(item).build(), DialogBody.plainMessage(Component.text(formatPrice(price) + " (No listing tax)"))))
                 .build())
             .type(DialogType.multiAction(List.of(
                 ActionButton.builder(Component.text("Cancel", net.kyori.adventure.text.format.NamedTextColor.RED)).action(DialogAction.customClick(Key.key("smpbasics:ah.sell.cancel"), null)).build(),
