@@ -113,6 +113,17 @@ public final class MoneyFeature {
         return "$" + shown.toPlainString() + suffix;
     }
 
+    public static String formatCompact(double amount) {
+        BigDecimal value = BigDecimal.valueOf(amount);
+        BigDecimal abs = value.abs();
+        BigDecimal divisor = BigDecimal.ONE;
+        if (abs.compareTo(new BigDecimal("1000000000000")) >= 0) divisor = new BigDecimal("1000000000000");
+        else if (abs.compareTo(new BigDecimal("1000000000")) >= 0) divisor = new BigDecimal("1000000000");
+        else if (abs.compareTo(new BigDecimal("1000000")) >= 0) divisor = new BigDecimal("1000000");
+        else if (abs.compareTo(new BigDecimal("1000")) >= 0) divisor = new BigDecimal("1000");
+        return value.divide(divisor, 1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+    }
+
     public static String formatPlain(double amount) { return BigDecimal.valueOf(amount).stripTrailingZeros().toPlainString(); }
 
     public static double parseAmount(String input) {
