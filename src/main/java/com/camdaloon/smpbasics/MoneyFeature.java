@@ -1,6 +1,8 @@
 package com.camdaloon.smpbasics;
 
 import net.kyori.adventure.text.Component;
+import io.papermc.paper.command.brigadier.BasicCommand;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -9,6 +11,9 @@ import java.io.File;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -17,25 +22,36 @@ public final class MoneyFeature {
     private final File dataFile;
     private YamlConfiguration data;
     private Object economy;
-    private Class<?> economyClass;
 
     public MoneyFeature(SMPBasics plugin) {
         this.plugin = plugin;
         this.dataFile = new File(plugin.getDataFolder(), "money.yml");
         load();
         refreshProvider();
-        plugin.getLifecycleManager().registerEventHandler(io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS, event ->
-            event.registrar().register("money", "View or administer money balances.", (source, args) -> execute(source.getSender(), args))
-        );
+        plugin.getLifecycleManager().registerEventHandler(io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS, event -> {
+            event.registrar().register("money", "View or administer money balances.", new BasicCommand() {
+                @Override public void execute(CommandSourceStack source, String[] args) { executeMoney(source.getSender(), args); }
+                @Override public Collection<String> suggest(CommandSourceStack source, String[] args) {
+                    if (args.length == 1 && source.getSender().hasPermission("smpbasics.admin")) return matching(List.of("give", "take", "set"), args[0]);
+                    if (args.length == 2 && args.length > 1 && source.getSender().hasPermission("smpbasics.admin")) return onlineNames(args[1]);
+                    if (args.length == 3 && source.getSender().hasPermission("smpbasics.admin")) return matching(List.of("100", "1k", "10k", "1m", "2.1m"), args[2]);
+                    return List.of();
+                }
+                @Override public String permission() { return null; }
+            });
+            event.registrar().register("pay", "Pay another player from your money balance.", new BasicCommand() {
+                @Override public void execute(CommandSourceStack source, String[] args) { executePay(source.getSender(), args); }
+                @Override public Collection<String> suggest(CommandSourceStack source, String[] args) {
+                    if (args.length == 1) return onlineNames(args[0]);
+                    if (args.length == 2) return matching(List.of("100", "1k", "10k", "1m", "2.1m"), args[1]);
+                    return List.of();
+                }
+            });
+        });
     }
 
-    public boolean enabled() {
-        return plugin.getConfig().getBoolean("features.money", true);
-    }
-
-    public boolean usesVault() {
-        return plugin.getConfig().getString("economy.money.provider", "internal").equalsIgnoreCase("vault");
-    }
+    public boolean enabled() { return plugin.getConfig().getBoolean("features.money", true); }
+    public boolean usesVault() { return plugin.getConfig().getString("economy.money.provider", "internal").equalsIgnoreCase("vault"); }
 
     public boolean available() {
         if (!enabled()) return false;
@@ -52,9 +68,7 @@ public final class MoneyFeature {
         return data.getDouble("balances." + player, 0);
     }
 
-    public boolean has(UUID player, double amount) {
-        return available() && amount >= 0 && getBalance(player) >= amount;
-    }
+    public boolean has(UUID player, double amount) { return available() && amount >= 0 && getBalance(player) >= amount; }
 
     public boolean deposit(UUID player, double amount) {
         if (!available() || !Double.isFinite(amount) || amount <= 0) return false;
@@ -79,9 +93,7 @@ public final class MoneyFeature {
             if (economy == null) return false;
             double current = invokeNumber("getBalance", Bukkit.getOfflinePlayer(player));
             double difference = amount - current;
-            return difference >= 0
-                ? invokeTransaction("depositPlayer", Bukkit.getOfflinePlayer(player), difference)
-                : invokeTransaction("withdrawPlayer", Bukkit.getOfflinePlayer(player), -difference);
+            return difference >= 0 ? invokeTransaction("depositPlayer", Bukkit.getOfflinePlayer(player), difference) : invokeTransaction("withdrawPlayer", Bukkit.getOfflinePlayer(player), -difference);
         }
         data.set("balances." + player, amount);
         save();
@@ -89,71 +101,49 @@ public final class MoneyFeature {
     }
 
     public String format(double amount) {
-        if (usesVault()) {
-            refreshProvider();
-            if (economy != null) {
-                try { return String.valueOf(economy.getClass().getMethod("format", double.class).invoke(economy, amount)); }
-                catch (ReflectiveOperationException ignored) { }
-            }
-        }
-        return "$" + BigDecimal.valueOf(amount).stripTrailingZeros().toPlainString();
+        BigDecimal value = BigDecimal.valueOf(amount);
+        String suffix = "";
+        BigDecimal abs = value.abs();
+        BigDecimal divisor = BigDecimal.ONE;
+        if (abs.compareTo(new BigDecimal("1000000000000")) >= 0) { divisor = new BigDecimal("1000000000000"); suffix = "t"; }
+        else if (abs.compareTo(new BigDecimal("1000000000")) >= 0) { divisor = new BigDecimal("1000000000"); suffix = "b"; }
+        else if (abs.compareTo(new BigDecimal("1000000")) >= 0) { divisor = new BigDecimal("1000000"); suffix = "m"; }
+        else if (abs.compareTo(new BigDecimal("1000")) >= 0) { divisor = new BigDecimal("1000"); suffix = "k"; }
+        BigDecimal shown = value.divide(divisor, 1, RoundingMode.HALF_UP).stripTrailingZeros();
+        return "$" + shown.toPlainString() + suffix;
     }
+
+    public static String formatPlain(double amount) { return BigDecimal.valueOf(amount).stripTrailingZeros().toPlainString(); }
 
     public static double parseAmount(String input) {
         String value = input.trim().toLowerCase(Locale.ROOT).replace(",", "");
         BigDecimal multiplier = BigDecimal.ONE;
-        if (value.endsWith("k")) {
-            multiplier = BigDecimal.valueOf(1_000);
-            value = value.substring(0, value.length() - 1);
-        } else if (value.endsWith("m")) {
-            multiplier = BigDecimal.valueOf(1_000_000);
-            value = value.substring(0, value.length() - 1);
-        } else if (value.endsWith("b")) {
-            multiplier = BigDecimal.valueOf(1_000_000_000);
-            value = value.substring(0, value.length() - 1);
-        } else if (value.endsWith("t")) {
-            multiplier = BigDecimal.valueOf(1_000_000_000_000L);
-            value = value.substring(0, value.length() - 1);
-        }
+        if (value.endsWith("k")) { multiplier = BigDecimal.valueOf(1_000); value = value.substring(0, value.length() - 1); }
+        else if (value.endsWith("m")) { multiplier = BigDecimal.valueOf(1_000_000); value = value.substring(0, value.length() - 1); }
+        else if (value.endsWith("b")) { multiplier = BigDecimal.valueOf(1_000_000_000); value = value.substring(0, value.length() - 1); }
+        else if (value.endsWith("t")) { multiplier = BigDecimal.valueOf(1_000_000_000_000L); value = value.substring(0, value.length() - 1); }
         return new BigDecimal(value).multiply(multiplier).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 
-    private void execute(org.bukkit.command.CommandSender sender, String[] args) {
-        if (!enabled()) {
-            sender.sendMessage("The money system is disabled.");
-            return;
-        }
+    private void executeMoney(org.bukkit.command.CommandSender sender, String[] args) {
+        if (!enabled()) { sender.sendMessage("The money system is disabled."); return; }
         if (args.length == 0 && sender instanceof Player player) {
-            if (!available()) {
-                sender.sendMessage("The configured Vault economy provider is unavailable.");
-                return;
-            }
-            sender.sendMessage(Component.text("Your balance: " + format(getBalance(player.getUniqueId()))));
+            if (!available()) { sender.sendMessage("The configured Vault economy provider is unavailable."); return; }
+            sender.sendMessage(Component.text("Your balance: " + format(getBalance(player.getUniqueId())));
             return;
         }
         if (args.length == 3 && sender.hasPermission("smpbasics.admin")) {
             Player target = Bukkit.getPlayerExact(args[1]);
-            if (target == null) {
-                sender.sendMessage("That player must be online.");
-                return;
-            }
+            if (target == null) { sender.sendMessage("That player must be online."); return; }
             double amount;
-            try {
-                amount = parseAmount(args[2]);
-            } catch (NumberFormatException ex) {
-                sender.sendMessage("Enter a valid amount.");
-                return;
-            }
+            try { amount = parseAmount(args[2]); } catch (NumberFormatException ex) { sender.sendMessage("Enter a valid amount."); return; }
             boolean changed = switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "give" -> deposit(target.getUniqueId(), amount);
                 case "take" -> withdraw(target.getUniqueId(), amount);
                 case "set" -> setBalance(target.getUniqueId(), amount);
                 default -> false;
             };
-            if (!changed) {
-                sender.sendMessage("Could not update that balance. Check the amount and economy provider.");
-                return;
-            }
+            if (!changed) { sender.sendMessage("Could not update that balance. Check the amount and economy provider."); return; }
             sender.sendMessage("Updated " + target.getName() + "'s balance to " + format(getBalance(target.getUniqueId())) + ".");
             target.sendMessage(Component.text("Your balance is now " + format(getBalance(target.getUniqueId())) + "."));
             return;
@@ -161,54 +151,67 @@ public final class MoneyFeature {
         sender.sendMessage("Usage: /money | /money give <player> <amount> | /money take <player> <amount> | /money set <player> <amount>");
     }
 
-    private void refreshProvider() {
-        if (!usesVault()) {
-            economy = null;
-            economyClass = null;
+    private void executePay(org.bukkit.command.CommandSender sender, String[] args) {
+        if (!(sender instanceof Player payer)) { sender.sendMessage("Only players can use /pay."); return; }
+        if (!available()) { payer.sendMessage("The money economy is disabled or unavailable."); return; }
+        if (args.length != 2) { payer.sendMessage("Usage: /pay <username> <amount>"); return; }
+        Player target = Bukkit.getPlayerExact(args[0]);
+        if (target == null) { payer.sendMessage("That player must be online."); return; }
+        if (target.equals(payer)) { payer.sendMessage("You cannot pay yourself."); return; }
+        double amount;
+        try { amount = parseAmount(args[1]); } catch (NumberFormatException ex) { payer.sendMessage("Enter a valid amount."); return; }
+        if (!Double.isFinite(amount) || amount <= 0) { payer.sendMessage("Amount must be greater than zero."); return; }
+        if (!withdraw(payer.getUniqueId(), amount)) { payer.sendMessage("You do not have enough money or the payment failed."); return; }
+        if (!deposit(target.getUniqueId(), amount)) {
+            deposit(payer.getUniqueId(), amount);
+            payer.sendMessage("Payment failed. Your money was returned.");
             return;
         }
+        payer.sendMessage(Component.text("You paid " + target.getName() + " " + format(amount) + "."));
+        target.sendMessage(Component.text(payer.getName() + " paid you " + format(amount) + "."));
+    }
+
+    private Collection<String> onlineNames(String prefix) {
+        String lower = prefix.toLowerCase(Locale.ROOT);
+        List<String> names = new ArrayList<>();
+        for (Player player : Bukkit.getOnlinePlayers()) if (player.getName().toLowerCase(Locale.ROOT).startsWith(lower)) names.add(player.getName());
+        return names;
+    }
+
+    private Collection<String> matching(Collection<String> options, String prefix) {
+        String lower = prefix.toLowerCase(Locale.ROOT);
+        return options.stream().filter(value -> value.toLowerCase(Locale.ROOT).startsWith(lower)).toList();
+    }
+
+    private void refreshProvider() {
+        if (!usesVault()) { economy = null; return; }
         try {
             org.bukkit.plugin.Plugin vault = plugin.getServer().getPluginManager().getPlugin("Vault");
-            if (vault == null || !vault.isEnabled()) { economy = null; economyClass = null; return; }
-            economyClass = vault.getClass().getClassLoader().loadClass("net.milkbowl.vault.economy.Economy");
+            if (vault == null || !vault.isEnabled()) { economy = null; return; }
+            Class<?> economyClass = vault.getClass().getClassLoader().loadClass("net.milkbowl.vault.economy.Economy");
             Object registration = plugin.getServer().getServicesManager().getRegistration((Class) economyClass);
             economy = registration == null ? null : registration.getClass().getMethod("getProvider").invoke(registration);
         } catch (ReflectiveOperationException exception) {
             economy = null;
-            economyClass = null;
             plugin.getLogger().warning("Could not connect to the Vault economy provider: " + exception.getMessage());
         }
     }
 
-
     private double invokeNumber(String method, Object player) {
-        try {
-            return ((Number) economy.getClass().getMethod(method, org.bukkit.OfflinePlayer.class).invoke(economy, player)).doubleValue();
-        } catch (ReflectiveOperationException exception) {
-            plugin.getLogger().warning("Vault economy call failed: " + exception.getMessage());
-            return 0;
-        }
+        try { return ((Number) economy.getClass().getMethod(method, org.bukkit.OfflinePlayer.class).invoke(economy, player)).doubleValue(); }
+        catch (ReflectiveOperationException exception) { plugin.getLogger().warning("Vault economy call failed: " + exception.getMessage()); return 0; }
     }
 
     private boolean invokeTransaction(String method, Object player, double amount) {
         try {
             Object response = economy.getClass().getMethod(method, org.bukkit.OfflinePlayer.class, double.class).invoke(economy, player, amount);
             return (boolean) response.getClass().getMethod("transactionSuccess").invoke(response);
-        } catch (ReflectiveOperationException exception) {
-            plugin.getLogger().warning("Vault economy transaction failed: " + exception.getMessage());
-            return false;
-        }
+        } catch (ReflectiveOperationException exception) { plugin.getLogger().warning("Vault economy transaction failed: " + exception.getMessage()); return false; }
     }
 
-    private void load() {
-        data = dataFile.exists() ? YamlConfiguration.loadConfiguration(dataFile) : new YamlConfiguration();
-    }
-
+    private void load() { data = dataFile.exists() ? YamlConfiguration.loadConfiguration(dataFile) : new YamlConfiguration(); }
     private void save() {
-        try {
-            data.save(dataFile);
-        } catch (IOException exception) {
-            plugin.getLogger().severe("Could not save money data: " + exception.getMessage());
-        }
+        try { data.save(dataFile); }
+        catch (IOException exception) { plugin.getLogger().severe("Could not save money data: " + exception.getMessage()); }
     }
 }
