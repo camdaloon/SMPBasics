@@ -65,7 +65,7 @@ public final class ShardFeature {
     private void executeShards(org.bukkit.command.CommandSender sender, String[] args) {
         if (!enabled()) { sender.sendMessage("The shard system is disabled."); return; }
         if (args.length == 0 && sender instanceof Player player) {
-            sender.sendMessage("Your shard balance: " + MoneyFeature.formatPlain(getBalance(player.getUniqueId())));
+            sender.sendMessage("Your shard balance: " + MoneyFeature.formatCompact(getBalance(player.getUniqueId())));
             return;
         }
         if (args.length == 3 && sender.hasPermission("smpbasics.admin")) {
@@ -81,8 +81,8 @@ public final class ShardFeature {
                 default -> false;
             };
             if (!changed) { sender.sendMessage("Could not update that shard balance. Check the amount."); return; }
-            sender.sendMessage("Updated " + target.getName() + "'s shard balance to " + MoneyFeature.formatPlain(getBalance(target.getUniqueId())) + ".");
-            target.sendMessage(Component.text("Your shard balance is now " + MoneyFeature.formatPlain(getBalance(target.getUniqueId())) + "."));
+            sender.sendMessage("Updated " + target.getName() + "'s shard balance to " + MoneyFeature.formatCompact(getBalance(target.getUniqueId())) + ".");
+            target.sendMessage(Component.text("Your shard balance is now " + MoneyFeature.formatCompact(getBalance(target.getUniqueId())) + "."));
             return;
         }
         sender.sendMessage("Usage: /shards | /shards give <player> <amount> | /shards take <player> <amount> | /shards set <player> <amount>");
