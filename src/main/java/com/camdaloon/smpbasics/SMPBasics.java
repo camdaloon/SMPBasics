@@ -28,6 +28,8 @@ public final class SMPBasics extends JavaPlugin implements Listener {
     private static final String PREFIX = "smpbasics:";
     private final MiniMessage miniMessage = MiniMessage.miniMessage();
     private AuctionHouseFeature auctionHouse;
+    private ShardFeature shardFeature;
+    private MoneyFeature moneyFeature;
 
     @Override
     public void onEnable() {
@@ -35,6 +37,8 @@ public final class SMPBasics extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         auctionHouse = new AuctionHouseFeature(this);
         auctionHouse.registerCommands();
+        shardFeature = new ShardFeature(this);
+        moneyFeature = new MoneyFeature(this);
         if (getServer().getPluginManager().getPermission("smpbasics.admin") == null) {
             getServer().getPluginManager().addPermission(new Permission("smpbasics.admin", PermissionDefault.OP));
         }
