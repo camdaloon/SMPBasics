@@ -1,6 +1,7 @@
 package com.camdaloon.smpbasics;
 
 import net.kyori.adventure.text.Component;
+import io.papermc.paper.connection.PlayerGameConnection;
 import net.kyori.adventure.key.Key;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.DialogBase;
