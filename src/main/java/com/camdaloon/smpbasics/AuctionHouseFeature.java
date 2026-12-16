@@ -387,8 +387,8 @@ public final class AuctionHouseFeature implements Listener {
         searchMode.put(player.getUniqueId(), ownOnly);
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("Search Auction"))
-                .body(List.of(DialogBody.item(new ItemStack(Material.TORCH)).build()))
-                .inputs(List.of(DialogInput.text("search", 250, Component.text("Search"), true, "", 128, null)))
+                .body(List.of(DialogBody.item(new ItemStack(Material.TORCH)).build(), DialogBody.plainMessage(Component.text("Search"))))
+                .inputs(List.of(DialogInput.text("search", 250, Component.empty(), true, "", 128, null)))
                 .build())
             .type(DialogType.multiAction(List.of(
                 ActionButton.builder(Component.text("Cancel", net.kyori.adventure.text.format.NamedTextColor.RED)).action(DialogAction.customClick(Key.key("smpbasics:ah.search.cancel"), null)).build(),
@@ -402,7 +402,7 @@ public final class AuctionHouseFeature implements Listener {
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("Type price"))
                 .body(List.of(DialogBody.item(item).build(), DialogBody.plainMessage(Component.text("Price"))))
-                .inputs(List.of(DialogInput.text("price", 500, Component.text("Price"), true, "", 32, null)))
+                .inputs(List.of(DialogInput.text("price", 250, Component.empty(), true, "", 32, null)))
                 .build())
             .type(DialogType.multiAction(List.of(
                 ActionButton.builder(Component.text("Continue", net.kyori.adventure.text.format.NamedTextColor.GREEN)).action(DialogAction.customClick(Key.key("smpbasics:ah.price.continue"), null)).build(),
