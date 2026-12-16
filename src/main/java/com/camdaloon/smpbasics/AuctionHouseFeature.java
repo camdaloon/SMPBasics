@@ -136,15 +136,14 @@ public final class AuctionHouseFeature implements Listener {
             inventory.setItem(i, display);
             holder.slotListing.put(i, listing.id);
         }
-        inventory.setItem(45, button(Material.HOPPER, "Filter: " + sortMode.label, "Click to change sorting"));
-        inventory.setItem(46, button(Material.ENDER_CHEST, "Quick Buy", "Open Quick Buy"));
-        inventory.setItem(47, button(Material.ANVIL, "Auction", "Refresh Auction House"));
-        inventory.setItem(48, button(Material.COMPASS, "Search", query.isEmpty() ? "Click to search" : "Search: " + query));
-        inventory.setItem(49, button(Material.PLAYER_HEAD, "Your Items", "View your listings"));
-        inventory.setItem(50, button(Material.PAPER, "Transactions", "View your transactions"));
-        if (safePage > 0) inventory.setItem(51, button(Material.ARROW, "Previous Page", "Go to the previous page"));
-        inventory.setItem(52, button(Material.BARRIER, "Close", "Close menu"));
-        if (safePage + 1 < pages) inventory.setItem(53, button(Material.ARROW, "Next Page", "Go to the next page"));
+        inventory.setItem(47, filterButton());
+        inventory.setItem(48, button(Material.ENDER_CHEST, "Quick Buy", "Click to view"));
+        inventory.setItem(49, button(Material.ANVIL, "Auction", "Buy and sell items"));
+        inventory.setItem(50, button(Material.SPYGLASS, "Search", "Click to search"));
+        inventory.setItem(51, button(Material.CHEST, "Your Items", "Click to view your items"));
+        if (ownOnly) inventory.setItem(52, button(Material.WRITABLE_BOOK, "Transactions", "Click to view your transactions"));
+        if (safePage > 0) inventory.setItem(45, button(Material.ARROW, "Previous Page", "Click to view previous page"));
+        if (safePage + 1 < pages) inventory.setItem(53, button(Material.ARROW, "Next Page", "Click to view next page"));
         player.openInventory(inventory);
     }
 
@@ -238,6 +237,22 @@ public final class AuctionHouseFeature implements Listener {
         };
     }
 
+    private ItemStack filterButton() {
+        ItemStack item = new ItemStack(Material.HOPPER);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Component.text("Filter"));
+        List<Component> lore = new ArrayList<>();
+        lore.add(Component.text("Click to change"));
+        lore.add(Component.empty());
+        for (SortMode mode : SortMode.values()) {
+            lore.add(Component.text((mode == sortMode ? "▪ " : "  ") + mode.label,
+                mode == sortMode ? net.kyori.adventure.text.format.NamedTextColor.WHITE : net.kyori.adventure.text.format.NamedTextColor.DARK_GRAY));
+        }
+        meta.lore(lore);
+        item.setItemMeta(meta);
+        return item;
+    }
+
     private ItemStack button(Material material, String name, String description) {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
@@ -277,21 +292,22 @@ public final class AuctionHouseFeature implements Listener {
             return;
         }
         switch (slot) {
-            case 45 -> {
+            case 47 -> {
                 sortMode = SortMode.values()[(sortMode.ordinal() + 1) % SortMode.values().length];
                 open(player, 0, holder.query, holder.ownOnly);
             }
-            case 46 -> player.sendMessage(Component.text("Quick Buy is coming in the next Auction House stage."));
-            case 47 -> open(player, holder.page, holder.query, holder.ownOnly);
-            case 48 -> {
+            case 48 -> player.sendMessage(Component.text("Quick Buy is coming in the next Auction House stage."));
+            case 49 -> open(player, holder.page, holder.query, holder.ownOnly);
+            case 50 -> {
                 pendingSearch.put(player.getUniqueId(), holder.ownOnly ? "own" : "auction");
                 player.closeInventory();
                 player.sendMessage(Component.text("Type your Auction House search in chat. Type cancel to stop."));
             }
-            case 49 -> open(player, 0, "", true);
-            case 50 -> player.sendMessage(Component.text("Transaction history will be added in the next stage."));
-            case 51 -> open(player, holder.page - 1, holder.query, holder.ownOnly);
-            case 52 -> player.closeInventory();
+            case 51 -> open(player, 0, "", true);
+            case 52 -> {
+                if (holder.ownOnly) player.sendMessage(Component.text("Transaction history will be added in the next stage."));
+            }
+            case 45 -> open(player, holder.page - 1, holder.query, holder.ownOnly);
             case 53 -> open(player, holder.page + 1, holder.query, holder.ownOnly);
         }
     }
