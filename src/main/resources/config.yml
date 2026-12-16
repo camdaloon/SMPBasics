@@ -27,6 +27,12 @@ menu:
 
 economy:
   money:
-    provider: vault
+    provider: internal
   shards:
     starting-balance: 0
+
+auction-house:
+  max-listing-slots: 27
+  tax:
+    enabled: false
+    percentage: 0.0
