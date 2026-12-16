@@ -129,7 +129,7 @@ public final class MoneyFeature {
         if (!enabled()) { sender.sendMessage("The money system is disabled."); return; }
         if (args.length == 0 && sender instanceof Player player) {
             if (!available()) { sender.sendMessage("The configured Vault economy provider is unavailable."); return; }
-            sender.sendMessage(Component.text("Your balance: " + format(getBalance(player.getUniqueId())));
+            sender.sendMessage(Component.text("Your balance: " + format(getBalance(player.getUniqueId()))));
             return;
         }
         if (args.length == 3 && sender.hasPermission("smpbasics.admin")) {
