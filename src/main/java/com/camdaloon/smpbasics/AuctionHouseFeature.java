@@ -23,8 +23,6 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.plugin.RegisteredServiceProvider;
-import net.milkbowl.vault.economy.Economy;
 
 import java.io.File;
 import java.io.IOException;
@@ -40,7 +38,6 @@ public final class AuctionHouseFeature implements Listener {
     private final Map<UUID, String> pendingSearch = new HashMap<>();
     private final Map<UUID, ItemStack> pendingPriceItem = new HashMap<>();
     private final File dataFile;
-    private Economy economy;
     private SortMode sortMode = SortMode.LOWEST;
     private long nextId = 1;
 
@@ -48,7 +45,6 @@ public final class AuctionHouseFeature implements Listener {
         this.plugin = plugin;
         this.dataFile = new File(plugin.getDataFolder(), "auction-house.yml");
         load();
-        setupEconomy();
         Bukkit.getPluginManager().registerEvents(this, plugin);
     }
 
@@ -87,7 +83,7 @@ public final class AuctionHouseFeature implements Listener {
             }
             double price;
             try {
-                price = new BigDecimal(args[1]).setScale(2, RoundingMode.HALF_UP).doubleValue();
+                price = MoneyFeature.parseAmount(args[1]);
             } catch (NumberFormatException ex) {
                 player.sendMessage(Component.text("Enter a valid price."));
                 return;
@@ -99,8 +95,8 @@ public final class AuctionHouseFeature implements Listener {
     }
 
     private void createListing(Player player, double price) {
-        if (!plugin.getConfig().getBoolean("features.money", true) || economy == null) {
-            player.sendMessage(Component.text("The money system requires an enabled Vault-compatible economy provider."));
+        if (!plugin.getMoneyFeature().available()) {
+            player.sendMessage(Component.text("The configured money economy is unavailable or disabled."));
             return;
         }
         if (!Double.isFinite(price) || price <= 0) {
@@ -117,7 +113,7 @@ public final class AuctionHouseFeature implements Listener {
         Listing listing = new Listing(nextId++, player.getUniqueId(), player.getName(), price, listed, System.currentTimeMillis());
         listings.put(listing.id, listing);
         save();
-        player.sendMessage(Component.text("Listed " + listed.getAmount() + "x " + displayName(listed) + " for " + economy.format(price) + "."));
+        player.sendMessage(Component.text("Listed " + listed.getAmount() + "x " + displayName(listed) + " for " + plugin.getMoneyFeature().format(price) + "."));
     }
 
     public void open(Player player, int page, String query, boolean ownOnly) {
@@ -137,7 +133,7 @@ public final class AuctionHouseFeature implements Listener {
                     ItemMeta meta = display.getItemMeta();
                     List<Component> lore = new ArrayList<>(meta.lore() == null ? List.of() : meta.lore());
                     lore.add(Component.empty());
-                    lore.add(Component.text("Price: " + formatPrice(listing.price)));
+                    lore.add(Component.text(formatPrice(listing.price), net.kyori.adventure.text.format.NamedTextColor.GREEN));
                     lore.add(Component.text("Click to cancel and return"));
                     meta.lore(lore);
                     display.setItemMeta(meta);
@@ -171,7 +167,7 @@ public final class AuctionHouseFeature implements Listener {
         inventory.setItem(51, button(Material.CHEST, "Your Items", "Click to view your items"));
         if (ownOnly) inventory.setItem(52, button(Material.WRITABLE_BOOK, "Transactions", "Click to view your transactions"));
         if (safePage > 0) inventory.setItem(45, button(Material.ARROW, "Previous Page", "Click to view previous page"));
-        inventory.setItem(53, button(Material.ARROW, "Next Page", "Click to view next page"));
+        if (safePage + 1 < pages) inventory.setItem(53, button(Material.ARROW, "Next Page", "Click to view next page"));
         player.openInventory(inventory);
     }
 
@@ -267,7 +263,7 @@ public final class AuctionHouseFeature implements Listener {
     }
 
     private String formatPrice(double price) {
-        return economy == null ? String.format(Locale.US, "%.2f", price) : economy.format(price);
+        return plugin.getMoneyFeature().format(price);
     }
 
     private ItemStack filterButton() {
@@ -314,7 +310,7 @@ public final class AuctionHouseFeature implements Listener {
         if (holder.slotListing.containsKey(slot)) {
             Listing listing = listings.get(holder.slotListing.get(slot));
             if (listing == null) return;
-            if (holder.ownOnly) {
+            if (listing.seller.equals(player.getUniqueId())) {
                 if (!listing.seller.equals(player.getUniqueId())) return;
                 if (!player.getInventory().addItem(listing.item.clone()).isEmpty()) {
                     player.sendMessage(Component.text("Your inventory is full."));
@@ -335,7 +331,7 @@ public final class AuctionHouseFeature implements Listener {
                 open(player, 0, holder.query, holder.ownOnly);
             }
             case 48 -> player.sendMessage(Component.text("Quick Buy is coming in the next Auction House stage."));
-            case 49 -> open(player, holder.page, holder.query, holder.ownOnly);
+            case 49 -> open(player, 0, holder.query, false);
             case 50 -> openSearchDialog(player, holder.ownOnly);
             case 51 -> open(player, 0, "", true);
             case 52 -> {
@@ -351,11 +347,11 @@ public final class AuctionHouseFeature implements Listener {
             buyer.sendMessage(Component.text("You cannot purchase your own listing."));
             return;
         }
-        if (!plugin.getConfig().getBoolean("features.money", true) || economy == null) {
-            buyer.sendMessage(Component.text("The money system requires an enabled Vault-compatible economy provider."));
+        if (!plugin.getMoneyFeature().available()) {
+            buyer.sendMessage(Component.text("The configured money economy is unavailable or disabled."));
             return;
         }
-        if (!economy.has(buyer, listing.price)) {
+        if (!plugin.getMoneyFeature().has(buyer.getUniqueId(), listing.price)) {
             buyer.sendMessage(Component.text("You cannot afford this listing."));
             return;
         }
@@ -363,18 +359,20 @@ public final class AuctionHouseFeature implements Listener {
             buyer.sendMessage(Component.text("Your inventory is full."));
             return;
         }
-        if (!economy.withdrawPlayer(buyer, listing.price).transactionSuccess()) {
+        if (!plugin.getMoneyFeature().withdraw(buyer.getUniqueId(), listing.price)) {
             buyer.sendMessage(Component.text("Payment failed. Please try again."));
             return;
         }
         if (listings.remove(listing.id) == null) {
-            economy.depositPlayer(buyer, listing.price);
+            plugin.getMoneyFeature().deposit(buyer.getUniqueId(), listing.price);
             return;
         }
         buyer.getInventory().addItem(listing.item.clone());
-        economy.depositPlayer(Bukkit.getOfflinePlayer(listing.seller), listing.price);
+        double taxRate = plugin.getConfig().getBoolean("auction-house.tax.enabled", false) ? plugin.getConfig().getDouble("auction-house.tax.percentage", 0.0) / 100.0 : 0.0;
+        double sellerPayment = listing.price * (1.0 - taxRate);
+        plugin.getMoneyFeature().deposit(listing.seller, sellerPayment);
         save();
-        buyer.sendMessage(Component.text("Purchased " + displayName(listing.item) + " for " + economy.format(listing.price) + "."));
+        buyer.sendMessage(Component.text("Purchased " + displayName(listing.item) + " for " + plugin.getMoneyFeature().format(listing.price) + "."));
         open(buyer, holder.page, holder.query, holder.ownOnly);
     }
 
@@ -386,7 +384,7 @@ public final class AuctionHouseFeature implements Listener {
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("Search Auction"))
                 .body(List.of(DialogBody.item(new ItemStack(Material.TORCH)).build()))
-                .inputs(List.of(DialogInput.text("search", 500, Component.text("Search"), true, "", 128, null)))
+                .inputs(List.of(DialogInput.text("search", 250, Component.text("Search"), true, "", 128, null)))
                 .build())
             .type(DialogType.multiAction(List.of(
                 ActionButton.builder(Component.text("Cancel", net.kyori.adventure.text.format.NamedTextColor.RED)).action(DialogAction.customClick(Key.key("smpbasics:ah.search.cancel"), null)).build(),
@@ -414,7 +412,7 @@ public final class AuctionHouseFeature implements Listener {
         pendingConfirmation.put(player.getUniqueId(), new PendingListing(item, price));
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("Are you sure you want to sell this?"))
-                .body(List.of(DialogBody.item(item).build(), DialogBody.plainMessage(Component.text(formatPrice(price) + " (No listing tax)"))))
+                .body(List.of(DialogBody.item(item).build(), DialogBody.plainMessage(Component.text(formatPrice(price) + (plugin.getConfig().getBoolean("auction-house.tax.enabled", false) ? " (Tax: " + plugin.getConfig().getDouble("auction-house.tax.percentage", 0.0) + "%)" : "")))))
                 .build())
             .type(DialogType.multiAction(List.of(
                 ActionButton.builder(Component.text("Cancel", net.kyori.adventure.text.format.NamedTextColor.RED)).action(DialogAction.customClick(Key.key("smpbasics:ah.sell.cancel"), null)).build(),
@@ -449,7 +447,7 @@ public final class AuctionHouseFeature implements Listener {
                 String value = response == null ? null : response.getText("price");
                 if (item == null) return;
                 try {
-                    double price = new BigDecimal(value == null ? "" : value).setScale(2, RoundingMode.HALF_UP).doubleValue();
+                    double price = MoneyFeature.parseAmount(value == null ? "" : value);
                     if (!Double.isFinite(price) || price <= 0) throw new NumberFormatException();
                     openSellConfirmation(player, item, price);
                 } catch (NumberFormatException ex) {
@@ -518,9 +516,10 @@ public final class AuctionHouseFeature implements Listener {
     }
 
     private void createListingFromItem(Player player, ItemStack item, double price) {
-        if (!plugin.getConfig().getBoolean("features.money", true) || economy == null) { player.sendMessage(Component.text("The money system requires an enabled Vault-compatible economy provider.")); return; }
-        if (listings.values().stream().filter(l -> l.seller.equals(player.getUniqueId())).count() >= 27) {
-            player.sendMessage(Component.text("You can have at most 27 active listings."));
+        if (!plugin.getMoneyFeature().available()) { player.sendMessage(Component.text("The configured money economy is unavailable or disabled.")); return; }
+        int maxSlots = Math.max(1, plugin.getConfig().getInt("auction-house.max-listing-slots", 27));
+        if (listings.values().stream().filter(l -> l.seller.equals(player.getUniqueId())).count() >= maxSlots) {
+            player.sendMessage(Component.text("You can have at most " + maxSlots + " active listings."));
             open(player, 0, "", true);
             return;
         }
@@ -533,7 +532,7 @@ public final class AuctionHouseFeature implements Listener {
         Listing listing = new Listing(nextId++, player.getUniqueId(), player.getName(), price, item, System.currentTimeMillis());
         listings.put(listing.id, listing);
         save();
-        player.sendMessage(Component.text("Listed " + item.getAmount() + "x " + displayName(item) + " for " + economy.format(price) + " with no tax."));
+        player.sendMessage(Component.text("Listed " + item.getAmount() + "x " + displayName(item) + " for " + economy.format(price) + "."));
         open(player, 0, "", true);
     }
 
@@ -542,12 +541,6 @@ public final class AuctionHouseFeature implements Listener {
         private Inventory inventory;
         private SellHolder(ItemStack selected) { this.selected = selected == null ? null : selected.clone(); }
         @Override public Inventory getInventory() { return inventory; }
-    }
-
-    private void setupEconomy() {
-        if (!plugin.getConfig().getBoolean("features.money", true)) return;
-        RegisteredServiceProvider<Economy> registration = plugin.getServer().getServicesManager().getRegistration(Economy.class);
-        if (registration != null) economy = registration.getProvider();
     }
 
     private void load() {
