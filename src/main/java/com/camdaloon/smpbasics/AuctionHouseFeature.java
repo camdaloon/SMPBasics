@@ -99,8 +99,8 @@ public final class AuctionHouseFeature implements Listener {
     }
 
     private void createListing(Player player, double price) {
-        if (economy == null) {
-            player.sendMessage(Component.text("Auction House requires Vault and a Vault-compatible economy plugin."));
+        if (!plugin.getConfig().getBoolean("features.money", true) || economy == null) {
+            player.sendMessage(Component.text("The money system requires an enabled Vault-compatible economy provider."));
             return;
         }
         if (!Double.isFinite(price) || price <= 0) {
@@ -351,8 +351,8 @@ public final class AuctionHouseFeature implements Listener {
             buyer.sendMessage(Component.text("You cannot purchase your own listing."));
             return;
         }
-        if (economy == null) {
-            buyer.sendMessage(Component.text("Vault and a Vault-compatible economy plugin are required to purchase listings."));
+        if (!plugin.getConfig().getBoolean("features.money", true) || economy == null) {
+            buyer.sendMessage(Component.text("The money system requires an enabled Vault-compatible economy provider."));
             return;
         }
         if (!economy.has(buyer, listing.price)) {
@@ -518,7 +518,7 @@ public final class AuctionHouseFeature implements Listener {
     }
 
     private void createListingFromItem(Player player, ItemStack item, double price) {
-        if (economy == null) { player.sendMessage(Component.text("Auction House requires Vault and a Vault-compatible economy plugin.")); return; }
+        if (!plugin.getConfig().getBoolean("features.money", true) || economy == null) { player.sendMessage(Component.text("The money system requires an enabled Vault-compatible economy provider.")); return; }
         if (listings.values().stream().filter(l -> l.seller.equals(player.getUniqueId())).count() >= 27) {
             player.sendMessage(Component.text("You can have at most 27 active listings."));
             open(player, 0, "", true);
@@ -545,6 +545,7 @@ public final class AuctionHouseFeature implements Listener {
     }
 
     private void setupEconomy() {
+        if (!plugin.getConfig().getBoolean("features.money", true)) return;
         RegisteredServiceProvider<Economy> registration = plugin.getServer().getServicesManager().getRegistration(Economy.class);
         if (registration != null) economy = registration.getProvider();
     }
