@@ -334,7 +334,7 @@ public final class AuctionHouseFeature implements Listener {
                 sortMode = SortMode.values()[(sortMode.ordinal() + 1) % SortMode.values().length];
                 open(player, 0, holder.query, holder.ownOnly);
             }
-            case 48 -> player.sendMessage(Component.text("Quick Buy is coming in the next Auction House stage."));
+            case 48 -> plugin.getShopFeature().openQuickBuyFromAuction(player);
             case 49 -> open(player, 0, holder.query, false);
             case 50 -> openSearchDialog(player, holder.ownOnly);
             case 51 -> open(player, 0, "", true);
