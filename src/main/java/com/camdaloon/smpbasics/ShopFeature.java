@@ -64,7 +64,7 @@ public final class ShopFeature implements Listener {
         }
         List<Map<?, ?>> entries = plugin.getConfig().getMapList("shop.items");
         List<ActionButton> buttons = new ArrayList<>();
-        for (int i = 0; i < entries.size() && buttons.size() < 6; i++) {
+        for (int i = 0; i < entries.size() && buttons.size() < 4; i++) {
             Map<?, ?> entry = entries.get(i);
             Material material = material(entry.get("material"));
             if (material == null || !material.isItem()) continue;
