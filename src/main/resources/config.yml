@@ -38,8 +38,85 @@ auction-house:
     percentage: 0.0
 
 shop:
-  # When enabled, /shop opens Quick Buy and hides the fixed infinite-item shop. When disabled, /shop opens the items listed below.
+  # Quick Buy is the only /shop menu when enabled. Players can save their own items using the stick edit button. When disabled, /shop opens the category shop below.
   quick-buy:
     enabled: true
-  # Operators can edit these items and run /smpbasics reload to apply changes.
-  items: []
+  # Edit the categories and items below to change the server shop. Each item can have its own price and optional enchantments. Use /smpbasics reload after editing.
+  categories:
+    gear:
+      items:
+        TOTEM_OF_UNDYING:
+          price: 100
+        ENDER_PEARL:
+          price: 100
+        IRON_HELMET:
+          price: 100
+          enchantments:
+            PROTECTION: 2
+            UNBREAKING: 2
+        IRON_CHESTPLATE:
+          price: 100
+          enchantments:
+            PROTECTION: 2
+            UNBREAKING: 2
+        IRON_LEGGINGS:
+          price: 100
+          enchantments:
+            PROTECTION: 2
+            UNBREAKING: 2
+        IRON_BOOTS:
+          price: 100
+          enchantments:
+            PROTECTION: 2
+            UNBREAKING: 2
+        IRON_SWORD:
+          price: 100
+          enchantments:
+            SHARPNESS: 2
+            UNBREAKING: 2
+        IRON_PICKAXE:
+          price: 100
+          enchantments:
+            EFFICIENCY: 2
+            UNBREAKING: 2
+        IRON_AXE:
+          price: 100
+          enchantments:
+            EFFICIENCY: 2
+            UNBREAKING: 2
+    food:
+      items:
+        GOLDEN_APPLE:
+          price: 100
+        COOKED_BEEF:
+          price: 100
+        BREAD:
+          price: 100
+        COOKED_PORKCHOP:
+          price: 100
+        CARROT:
+          price: 100
+    end-blocks:
+      items:
+        END_CRYSTAL:
+          price: 100
+        CHORUS_FRUIT:
+          price: 100
+        ENDER_PEARL:
+          price: 100
+        OBSIDIAN:
+          price: 100
+        END_STONE:
+          price: 100
+    nether-blocks:
+      items:
+        RESPAWN_ANCHOR:
+          price: 100
+        GLOWSTONE:
+          price: 100
+        NETHERRACK:
+          price: 100
+        NETHER_WART:
+          price: 100
+        GHAST_TEAR:
+          price: 100
