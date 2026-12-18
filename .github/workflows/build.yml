@@ -24,10 +24,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
       - name: Build plugin
         run: gradle build
+      - name: Read plugin version
+        id: version
+        run: echo "version=$(sed -n "s/^version = '\([^']*\)'/\1/p" build.gradle)" >> "$GITHUB_OUTPUT"
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: SMPBasics-v1.0.0
-          path: build/libs/SMPBasics-1.0.0.jar
+          name: SMPBasics-v${{ steps.version.outputs.version }}
+          path: build/libs/SMPBasics-${{ steps.version.outputs.version }}.jar
           if-no-files-found: error
           retention-days: 30
