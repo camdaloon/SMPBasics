@@ -38,4 +38,5 @@ auction-house:
     percentage: 0.0
 
 shop:
+  mode: both
   items: []
