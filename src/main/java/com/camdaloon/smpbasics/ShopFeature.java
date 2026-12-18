@@ -130,7 +130,7 @@ public final class ShopFeature implements Listener {
                 .inputs(List.of(DialogInput.text("material", 250, Component.text("Item"), true, "", 64, null)))
                 .build())
             .type(DialogType.multiAction(List.of(
-                button("Cancel", "quickbuy.back", "Return to Quick Buy editing."),
+                button("Cancel", "quickbuy.edit", "Return to Quick Buy editing."),
                 button("Add", "quickbuy.add.submit", "Add this item to your Quick Buy slots.")
             ), null, 2))
         );
@@ -215,7 +215,10 @@ public final class ShopFeature implements Listener {
         } else if (action.startsWith("quickbuy.buy.")) {
             String id = action.substring("quickbuy.buy.".length());
             Material material = Material.matchMaterial(id);
-            if (material != null) plugin.getAuctionHouse().quickBuy(player, material);
+            if (material != null) {
+                plugin.getAuctionHouse().quickBuy(player, material);
+                openQuickBuy(player, quickBuyOrigins.getOrDefault(player.getUniqueId(), QuickBuyOrigin.MAIN));
+            }
         }
     }
 
