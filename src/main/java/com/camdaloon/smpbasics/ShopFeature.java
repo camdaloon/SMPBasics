@@ -276,7 +276,8 @@ public final class ShopFeature implements Listener {
                 UUID uuid = UUID.fromString(key);
                 List<ItemStack> items = new ArrayList<>();
                 for (Object value : data.getList(key, List.of())) {
-                    if (value instanceof ItemStack item && !item.getType().isAir() && items.size() < QUICK_BUY_ITEM_SLOTS) items.add(item.clone());
+                    ItemStack item = value instanceof ItemStack stack ? stack.clone() : value instanceof String name && Material.matchMaterial(name) != null ? new ItemStack(Material.matchMaterial(name)) : null;
+                    if (item != null && !item.getType().isAir() && items.size() < QUICK_BUY_ITEM_SLOTS) items.add(item);
                 }
                 quickBuy.put(uuid, items);
             } catch (IllegalArgumentException ignored) { }
