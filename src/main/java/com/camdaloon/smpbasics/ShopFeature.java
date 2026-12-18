@@ -47,23 +47,23 @@ public final class ShopFeature implements Listener {
         loadQuickBuy();
         Bukkit.getPluginManager().registerEvents(this, plugin);
         plugin.getLifecycleManager().registerEventHandler(io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS, event -> {
-            event.registrar().register("shop", "Open the server shop.", (source, args) -> {
+            event.registrar().register("shop", "Open the configured shop or Quick Buy.", (source, args) -> {
                 if (source.getSender() instanceof Player player) openShop(player);
-                else source.getSender().sendMessage("This command can only be used by a player.");
-            });
-            event.registrar().register("quickbuy", "Open your Quick Buy menu.", (source, args) -> {
-                if (source.getSender() instanceof Player player) openQuickBuy(player);
                 else source.getSender().sendMessage("This command can only be used by a player.");
             });
         });
     }
 
     public void openShop(Player player) {
+        if (quickBuyEnabled()) {
+            openQuickBuy(player, QuickBuyOrigin.MAIN);
+            return;
+        }
         if (!plugin.getConfig().getBoolean("features.shop", true)) {
             player.sendMessage(Component.text("The Shop is disabled."));
             return;
         }
-        String mode = plugin.getConfig().getString("shop.mode", "both").toLowerCase(Locale.ROOT);
+        String mode = "fixed";
         List<Map<?, ?>> entries = plugin.getConfig().getMapList("shop.items");
         List<ActionButton> buttons = new ArrayList<>();
         if (mode.equals("fixed") || mode.equals("both")) for (int i = 0; i < entries.size() && buttons.size() < 6; i++) {
@@ -77,7 +77,6 @@ public final class ShopFeature implements Listener {
             String label = amount + "x " + pretty(material) + " - " + plugin.getMoneyFeature().format(price);
             buttons.add(button(label, "shop.buy." + index, "Buy " + amount + " for " + plugin.getMoneyFeature().format(price) + "."));
         }
-        if ((mode.equals("quick-buy") || mode.equals("both")) && plugin.getConfig().getBoolean("features.quick-buy", true)) buttons.add(button("Quick Buy", "shop.quickbuy", "Buy the cheapest player listings for items you choose."));
         if (buttons.isEmpty()) buttons.add(button("No items configured", "shop.empty", "Configure shop.mode and shop.items in config.yml."));
         buttons.add(button("Back", "shop.back", "Return to Server Options."));
         show(player, "Shop", "Server-priced items and player-market quick purchases.", buttons);
@@ -93,7 +92,7 @@ public final class ShopFeature implements Listener {
 
     private void openQuickBuy(Player player, QuickBuyOrigin origin) {
         quickBuyOrigins.put(player.getUniqueId(), origin);
-        if (!plugin.getConfig().getBoolean("features.quick-buy", true)) {
+        if (!quickBuyEnabled()) {
             player.sendMessage(Component.text("Quick Buy is disabled."));
             return;
         }
@@ -190,7 +189,6 @@ public final class ShopFeature implements Listener {
         String action = event.getIdentifier().value();
         if (action.equals("shop")) openShop(player);
         else if (action.equals("quickbuy")) openQuickBuy(player);
-        else if (action.equals("shop.quickbuy")) openQuickBuy(player, QuickBuyOrigin.SHOP);
         else if (action.equals("shop.back")) plugin.openMainMenu(player);
         else if (action.startsWith("shop.buy.")) {
             try { buyShopItem(player, Integer.parseInt(action.substring("shop.buy.".length()))); }
@@ -244,6 +242,11 @@ public final class ShopFeature implements Listener {
         saveQuickBuy();
         player.sendMessage(Component.text(pretty(material) + " was added to Quick Buy."));
         openQuickBuy(player);
+    }
+
+    private boolean quickBuyEnabled() {
+        return plugin.getConfig().getBoolean("shop.quick-buy.enabled", true)
+            && plugin.getConfig().getBoolean("features.quick-buy", true);
     }
 
     private enum QuickBuyOrigin { MAIN, SHOP, AUCTION }
