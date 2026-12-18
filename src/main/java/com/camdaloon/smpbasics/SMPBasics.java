@@ -94,8 +94,11 @@ public final class SMPBasics extends JavaPlugin implements Listener {
     public void openMainMenu(Player player) {
         List<ActionButton> buttons = new ArrayList<>();
         addButton(buttons, "Auction House", "auction-house", "auction", "Browse player listings and manage your auctions.");
-        addButton(buttons, "Quick Buy", "quick-buy", "quickbuy", "Configure quick purchases from auction listings.");
-        addButton(buttons, "Shop", "shop", "shop", "Browse the server shop.");
+        if (getConfig().getBoolean("shop.quick-buy.enabled", true) && getConfig().getBoolean("features.quick-buy", true)) {
+            addButton(buttons, "Quick Buy", "quick-buy", "shop", "Open your Quick Buy menu.");
+        } else {
+            addButton(buttons, "Shop", "shop", "shop", "Browse the operator-configured server shop.");
+        }
         addButton(buttons, "Settings", "settings", "settings", "Customize your SMPBasics experience.");
         addButton(buttons, "RTP", "rtp", "rtp", "Random teleport options.");
         addButton(buttons, "Teleport", "tpa", "teleport", "Teleport requests and player teleport options.");
