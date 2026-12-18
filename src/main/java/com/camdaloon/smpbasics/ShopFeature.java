@@ -38,6 +38,7 @@ public final class ShopFeature implements Listener {
     private final File dataFile;
     private final YamlConfiguration data;
     private final Map<UUID, List<Material>> quickBuy = new HashMap<>();
+    private final Map<UUID, QuickBuyOrigin> quickBuyOrigins = new HashMap<>();
 
     public ShopFeature(SMPBasics plugin) {
         this.plugin = plugin;
@@ -62,9 +63,10 @@ public final class ShopFeature implements Listener {
             player.sendMessage(Component.text("The Shop is disabled."));
             return;
         }
+        String mode = plugin.getConfig().getString("shop.mode", "both").toLowerCase(Locale.ROOT);
         List<Map<?, ?>> entries = plugin.getConfig().getMapList("shop.items");
         List<ActionButton> buttons = new ArrayList<>();
-        for (int i = 0; i < entries.size() && buttons.size() < 4; i++) {
+        if (mode.equals("fixed") || mode.equals("both")) for (int i = 0; i < entries.size() && buttons.size() < 6; i++) {
             Map<?, ?> entry = entries.get(i);
             Material material = material(entry.get("material"));
             if (material == null || !material.isItem()) continue;
@@ -75,13 +77,22 @@ public final class ShopFeature implements Listener {
             String label = amount + "x " + pretty(material) + " - " + plugin.getMoneyFeature().format(price);
             buttons.add(button(label, "shop.buy." + index, "Buy " + amount + " for " + plugin.getMoneyFeature().format(price) + "."));
         }
-        if (buttons.isEmpty()) buttons.add(button("No items configured", "shop.empty", "Add items under shop.items in config.yml."));
-        buttons.add(button("Quick Buy", "shop.quickbuy", "Buy the cheapest player listings for items you choose."));
+        if ((mode.equals("quick-buy") || mode.equals("both")) && plugin.getConfig().getBoolean("features.quick-buy", true)) buttons.add(button("Quick Buy", "shop.quickbuy", "Buy the cheapest player listings for items you choose."));
+        if (buttons.isEmpty()) buttons.add(button("No items configured", "shop.empty", "Configure shop.mode and shop.items in config.yml."));
         buttons.add(button("Back", "shop.back", "Return to Server Options."));
         show(player, "Shop", "Server-priced items and player-market quick purchases.", buttons);
     }
 
     public void openQuickBuy(Player player) {
+        openQuickBuy(player, QuickBuyOrigin.MAIN);
+    }
+
+    public void openQuickBuyFromAuction(Player player) {
+        openQuickBuy(player, QuickBuyOrigin.AUCTION);
+    }
+
+    private void openQuickBuy(Player player, QuickBuyOrigin origin) {
+        quickBuyOrigins.put(player.getUniqueId(), origin);
         if (!plugin.getConfig().getBoolean("features.quick-buy", true)) {
             player.sendMessage(Component.text("Quick Buy is disabled."));
             return;
@@ -96,7 +107,7 @@ public final class ShopFeature implements Listener {
             buttons.add(button("Empty Slot " + (slot + 1), "quickbuy.empty", "Use Edit Quick Buy to add an item."));
         }
         buttons.add(button("Edit Quick Buy", "quickbuy.edit", "Add or remove items from your Quick Buy slots."));
-        buttons.add(button("Back", "shop.back", "Return to Server Options."));
+        buttons.add(button("Back", "quickbuy.exit", "Return to the previous menu."));
         show(player, "Quick Buy", "Select an item to instantly buy its cheapest Auction House listing.", buttons);
     }
 
@@ -179,14 +190,14 @@ public final class ShopFeature implements Listener {
         String action = event.getIdentifier().value();
         if (action.equals("shop")) openShop(player);
         else if (action.equals("quickbuy")) openQuickBuy(player);
-        else if (action.equals("shop.quickbuy")) openQuickBuy(player);
+        else if (action.equals("shop.quickbuy")) openQuickBuy(player, QuickBuyOrigin.SHOP);
         else if (action.equals("shop.back")) plugin.openMainMenu(player);
         else if (action.startsWith("shop.buy.")) {
             try { buyShopItem(player, Integer.parseInt(action.substring("shop.buy.".length()))); }
             catch (NumberFormatException ignored) { }
         } else if (action.equals("shop.empty")) openShop(player);
         else if (action.equals("quickbuy.edit")) openEdit(player);
-        else if (action.equals("quickbuy.back")) openEdit(player);
+        else if (action.equals("quickbuy.back")) openQuickBuy(player);
         else if (action.equals("quickbuy.add")) openAddDialog(player);
         else if (action.equals("quickbuy.add.submit")) {
             String raw = event.getDialogResponseView() == null ? "" : event.getDialogResponseView().getText("material");
@@ -231,6 +242,8 @@ public final class ShopFeature implements Listener {
         player.sendMessage(Component.text(pretty(material) + " was added to Quick Buy."));
         openQuickBuy(player);
     }
+
+    private enum QuickBuyOrigin { MAIN, SHOP, AUCTION }
 
     private void loadQuickBuy() {
         for (String key : data.getKeys(false)) {
