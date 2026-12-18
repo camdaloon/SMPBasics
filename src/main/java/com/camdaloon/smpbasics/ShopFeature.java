@@ -65,6 +65,7 @@ public final class ShopFeature implements Listener {
         inventory.setItem(12, named(Material.COOKED_BEEF, "§6Food", "§7Food and golden apples"));
         inventory.setItem(14, named(Material.END_STONE, "§6End Blocks", "§7Items from the End"));
         inventory.setItem(16, named(Material.NETHERRACK, "§6Nether Blocks", "§7Items from the Nether"));
+        inventory.setItem(22, named(Material.ARROW, "§cBack", "§7Return to Server Options"));
         player.openInventory(inventory);
     }
 
@@ -238,7 +239,8 @@ public final class ShopFeature implements Listener {
         int slot = event.getRawSlot();
         if (event.getClickedInventory() != top) return;
         if (shop.page == ShopPage.CATEGORIES) {
-            if (slot == 10) openCategory(player, "gear");
+            if (slot == 22) plugin.openMainMenu(player);
+            else if (slot == 10) openCategory(player, "gear");
             else if (slot == 12) openCategory(player, "food");
             else if (slot == 14) openCategory(player, "end-blocks");
             else if (slot == 16) openCategory(player, "nether-blocks");
