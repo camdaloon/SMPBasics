@@ -87,7 +87,8 @@ public final class ShopFeature implements Listener {
     }
 
     public void openQuickBuyFromAuction(Player player) {
-        openQuickBuy(player, QuickBuyOrigin.AUCTION);
+        if (quickBuyEnabled()) openQuickBuy(player, QuickBuyOrigin.AUCTION);
+        else openShop(player);
     }
 
     private void openQuickBuy(Player player, QuickBuyOrigin origin) {
