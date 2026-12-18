@@ -38,5 +38,8 @@ auction-house:
     percentage: 0.0
 
 shop:
-  mode: both
+  # When enabled, /shop opens Quick Buy and hides the fixed infinite-item shop. When disabled, /shop opens the items listed below.
+  quick-buy:
+    enabled: true
+  # Operators can edit these items and run /smpbasics reload to apply changes.
   items: []
