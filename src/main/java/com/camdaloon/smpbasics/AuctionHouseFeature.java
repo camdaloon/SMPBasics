@@ -346,6 +346,19 @@ public final class AuctionHouseFeature implements Listener {
         }
     }
 
+
+    public void quickBuy(Player buyer, Material material) {
+        Listing cheapest = listings.values().stream()
+            .filter(listing -> listing.item.getType() == material && !listing.seller.equals(buyer.getUniqueId()))
+            .min(Comparator.comparingDouble(listing -> listing.price))
+            .orElse(null);
+        if (cheapest == null) {
+            buyer.sendMessage(Component.text("There are no available Auction House listings for " + material.name().toLowerCase(Locale.ROOT).replace('_', ' ') + "."));
+            return;
+        }
+        purchase(buyer, cheapest, null);
+    }
+
     private void purchase(Player buyer, Listing listing, AuctionHolder holder) {
         if (listing.seller.equals(buyer.getUniqueId())) {
             buyer.sendMessage(Component.text("You cannot purchase your own listing."));
@@ -377,7 +390,7 @@ public final class AuctionHouseFeature implements Listener {
         plugin.getMoneyFeature().deposit(listing.seller, sellerPayment);
         save();
         buyer.sendMessage(Component.text("Purchased " + displayName(listing.item) + " for " + plugin.getMoneyFeature().format(listing.price) + "."));
-        open(buyer, holder.page, holder.query, holder.ownOnly);
+        if (holder != null) open(buyer, holder.page, holder.query, holder.ownOnly);
     }
 
     private final Map<UUID, Boolean> searchMode = new HashMap<>();
