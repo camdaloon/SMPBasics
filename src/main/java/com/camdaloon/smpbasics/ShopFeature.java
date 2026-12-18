@@ -78,7 +78,7 @@ public final class ShopFeature implements Listener {
             openShop(player);
             return;
         }
-        Inventory inventory = Bukkit.createInventory(new QuickBuyHolder(edit), QUICK_BUY_SIZE, Component.text("Shop"));
+        Inventory inventory = Bukkit.createInventory(new QuickBuyHolder(edit), QUICK_BUY_SIZE, Component.text("Quick Buy"));
         List<ItemStack> items = quickBuy.computeIfAbsent(player.getUniqueId(), ignored -> new ArrayList<>());
         for (int i = 0; i < items.size() && i < QUICK_BUY_ITEM_SLOTS; i++) {
             ItemStack stack = items.get(i).clone();
@@ -204,11 +204,10 @@ public final class ShopFeature implements Listener {
             List<ItemStack> items = quickBuy.computeIfAbsent(player.getUniqueId(), ignored -> new ArrayList<>());
             int slot = event.getRawSlot();
             if (slot < 0) return;
-            if (slot == 53) {
+            if (slot == 53 && event.getClickedInventory() == top) {
                 openQuickBuy(player, !quickHolder.edit);
                 return;
             }
-            if (slot >= QUICK_BUY_ITEM_SLOTS) return;
             if (quickHolder.edit) {
                 if (event.getClickedInventory() == event.getView().getBottomInventory()) {
                     ItemStack selected = event.getCurrentItem();
@@ -222,12 +221,12 @@ public final class ShopFeature implements Listener {
                     openQuickBuy(player, true);
                     return;
                 }
-                if (event.getClickedInventory() == top && slot < items.size()) {
+                if (event.getClickedInventory() == top && slot >= 0 && slot < QUICK_BUY_ITEM_SLOTS && slot < items.size()) {
                     items.remove(slot);
                     saveQuickBuy();
                     openQuickBuy(player, true);
                 }
-            } else if (event.getClickedInventory() == top && slot < items.size()) {
+            } else if (event.getClickedInventory() == top && slot >= 0 && slot < QUICK_BUY_ITEM_SLOTS && slot < items.size()) {
                 ItemStack selected = items.get(slot);
                 plugin.getAuctionHouse().quickBuy(player, selected.getType());
                 openQuickBuy(player, false);
