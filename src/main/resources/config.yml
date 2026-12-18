@@ -36,3 +36,6 @@ auction-house:
   tax:
     enabled: false
     percentage: 0.0
+
+shop:
+  items: []
