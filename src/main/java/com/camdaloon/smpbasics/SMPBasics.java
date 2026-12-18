@@ -30,6 +30,7 @@ public final class SMPBasics extends JavaPlugin implements Listener {
     private AuctionHouseFeature auctionHouse;
     private ShardFeature shardFeature;
     private MoneyFeature moneyFeature;
+    private ShopFeature shopFeature;
 
     @Override
     public void onEnable() {
@@ -39,6 +40,7 @@ public final class SMPBasics extends JavaPlugin implements Listener {
         shardFeature = new ShardFeature(this);
         auctionHouse = new AuctionHouseFeature(this);
         auctionHouse.registerCommands();
+        shopFeature = new ShopFeature(this);
         if (getServer().getPluginManager().getPermission("smpbasics.admin") == null) {
             getServer().getPluginManager().addPermission(new Permission("smpbasics.admin", PermissionDefault.OP));
         }
@@ -85,7 +87,9 @@ public final class SMPBasics extends JavaPlugin implements Listener {
         return shardFeature;
     }
 
-    private void openMainMenu(Player player) {
+    public AuctionHouseFeature getAuctionHouse() { return auctionHouse; }
+
+    public void openMainMenu(Player player) {
         List<ActionButton> buttons = new ArrayList<>();
         addButton(buttons, "Auction House", "auction-house", "auction", "Browse player listings and manage your auctions.");
         addButton(buttons, "Quick Buy", "quick-buy", "quickbuy", "Configure quick purchases from auction listings.");
@@ -146,8 +150,6 @@ public final class SMPBasics extends JavaPlugin implements Listener {
 
         switch (action) {
             case "auction" -> auctionHouse.open(player, 0, "", false);
-            case "quickbuy" -> openInformation(player, "Quick Buy", "The Quick Buy screen is ready for interface testing. Item selection and automatic cheapest-listing purchases will be added in a later build.");
-            case "shop" -> openInformation(player, "Shop", "The Shop screen is ready for interface testing. Server-configured shop purchases will be added in a later build.");
             case "settings" -> openSettings(player);
             case "rtp" -> openInformation(player, "Random Teleport", "RTP functionality will be added in a later build.");
             case "teleport" -> openInformation(player, "Teleport", "TPA functionality will be added in a later build.");
