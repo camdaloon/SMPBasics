@@ -35,6 +35,8 @@ public final class SMPBasics extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        getConfig().options().copyDefaults(true);
+        saveConfig();
         getServer().getPluginManager().registerEvents(this, this);
         moneyFeature = new MoneyFeature(this);
         shardFeature = new ShardFeature(this);
